@@ -1,0 +1,22 @@
+# Keep the public tree limited to reviewed source and project files.
+*
+!/.gitignore
+!/README.md
+!/LICENSE.txt
+!/CHANGELOG.md
+!/build.sh
+!/test.sh
+!/Source/
+!/Source/Flight.cs
+!/Source/Flow.cs
+!/Source/Guidance.cs
+!/Source/Surface.cs
+!/Tests/
+!/Tests/Check.cs
+!/Source/Settings.cs
+!/Tests/SettingsCheck.cs
+!/GUIDE.md
+!/RELEASE.md
+!/media/
+!/media/entry.gif
+!/media/geometry.png

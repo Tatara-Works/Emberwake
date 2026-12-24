@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+build_dir=$(mktemp -d)
+trap 'rm -f "$build_dir/Check.exe" "$build_dir/SettingsCheck.exe" "$build_dir/settings.ini" "$build_dir/settings.ini.bak" "$build_dir/settings.ini.tmp" && rmdir "$build_dir"' EXIT
+"${MCS:-mcs}" -warnaserror -optimize+ -out:"$build_dir/SettingsCheck.exe" Source/Settings.cs Tests/SettingsCheck.cs
+mono "$build_dir/SettingsCheck.exe" write "$build_dir"
+mono "$build_dir/SettingsCheck.exe" read "$build_dir"
+"${MCS:-mcs}" -warnaserror -optimize+ -out:"$build_dir/Check.exe" Source/Flow.cs Source/Guidance.cs Tests/Check.cs
+mono "$build_dir/Check.exe"

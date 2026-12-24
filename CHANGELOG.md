@@ -1,0 +1,34 @@
+# Emberwake 0.13.0
+
+Preview for Kerbal Space Program 1.12.5
+
+- The existing windward scan now measures projected area, front depth and rear surface recession. The same calculation applies to every vessel.
+- Broad faces can produce an axial bow and shoulder flare. Narrowing surfaces release plasma earlier. Smooth round noses suppress the artificial Extra tip spike and side glow.
+- Effective diameter and atmospheric conditions influence the streak. The previous trail caps, particle budgets and scan budgets remain in place.
+- Flow shows area and correction strength. The saved Geometry switch allows comparisons with the previous response. Existing 0.12.1 settings and slots load directly.
+
+## 0.12.1
+
+- Saved settings carry across flights and restarts. The panel shows save status. My presets holds five named looks. The game starts each flight with preview off.
+- Flow adds a 1× to 6× bulb length slider and an estimated reach in metres. The outer shell and interior extend together, with a gradual shift toward the streak colour. Particle limits and bow calculations are unchanged.
+
+## 0.12.0
+
+- Vivid starts at Max and 180×. Flight is a more restrained Ultra preset. Extreme opens the skirt and extends the trail target to 360×, up to 7.2 km at full heat.
+- The Bow tab adds independent stand-off, curvature, thickness, flare and drift controls alongside bow brightness.
+- Preview has no countdown. End it manually or leave the active external flight view.
+- The contour grid handles all craft. The smaller legacy grid and mode switch have been removed. Estimated part bounds remain available if the surface queries fail.
+- Offset sampling reduces rings in long, steep wakes. Particle ceilings stay unchanged.
+- Higher limits are available for near length, spark speed, tail speed, bloom, fill density, wrap, transition time, skirt strength, streak width and distant glow.
+
+## Flight checks before a stable release
+
+- Back up PluginData and check the upgrade from 0.12.1. Compare Geometry on and off in preview using the same Vivid settings. Check a long round nose, a shield facing the airflow and a swept wing. Check sight lines from the front as well as the side.
+- Check at zero incidence and again while banking. Stage during a flight and watch the area readout change. Compare a closed and open cargo bay and check the snapshot for capped collider queries. Verify live trail onset and fade across a range of speeds and densities.
+- Change several sliders, move the window, save two named looks and close F7. Leave flight, restart KSP, then check the settings and recall both looks. Check that preview stayed off and that saving and cancelling a name both return control to the pilot.
+- At 75° with Vivid, compare bulb lengths of 1×, 2×, 4× and 6×. Watch the fill meet the streak and verify the bow keeps its shape. Try a short trail as well.
+- Verify F7, preview beyond 60 seconds, manual stop and live entry on a clean installation. Check the bow and hull on a capsule and a swept wing.
+- Compare side and rear views at 35° and 75°. Move control surfaces and look for sudden changes. Level out again.
+- Compare 36×, 180× and 360× at the same heat. Zoom out and look for gaps, clipping, changes in brightness or sudden disappearance. Check Light and Max.
+- Check Bow and Tail sliders and Reset layers. Switch vessels, enter map view and return to flight. Confirm the effects clear below entry speed.
+- Report the shader, quality and reproduction steps for any performance issues. Review screenshots and log excerpts before sharing.
