@@ -1604,6 +1604,22 @@ class Check
         Require(Heat.Level(0, 1, 0) == 0 && Heat.Level(2400, 0, 8) == 0 && Heat.Level(1000, 1, 1.95) == 0,
                 "low heat");
         Pass("pad, vacuum and low Mach suppress live entry");
+        foreach (float threshold in new[] { 400f, 680f, 1200f, 2000f })
+        {
+            Require(Heat.Global(threshold, .12, 3, threshold) == 0 &&
+                        Heat.Global(threshold - 1, .12, 3, threshold) == 0,
+                    "no early wake");
+            float mid = Heat.Global(1.1 * threshold, .12, 3, threshold);
+            Require(mid > 0 && mid < Heat.Global(1.24 * threshold, .12, 3, threshold), "smooth onset");
+            Require(Heat.Global(3000, 0, 10, threshold) == 0 &&
+                        Heat.Global(3000, .01, 10, threshold) == Heat.Level(3000, .01, 10),
+                    "density");
+        }
+        Require(Heat.Global(800, .12, 2.5, 680) > .30f && Heat.Global(800, .001, 2.5, 680) < .1f &&
+                    Heat.Global(double.NaN, .3, 3, 680) == 0,
+                "default and invalid speed");
+        Pass("global onset, fractional ramp and vacuum");
+
         Require(Heat.Level(double.NaN, 1, 5) == 0 && Heat.Level(2200, double.NaN, 6) == 0 &&
                     Heat.Level(2000, 1, double.PositiveInfinity) == 0,
                 "invalid heat");

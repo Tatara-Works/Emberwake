@@ -1,18 +1,45 @@
-# Emberwake
+# Emberwake guide
 
-**Atmospheric entry visuals for Kerbal Space Program 1.12.5** · 0.13.0 preview · MIT
+**Atmospheric entry visuals for Kerbal Space Program 1.12.5** · 0.15.0 preview · MIT
 
 A thin luminous bow hugs the leading edge. A flared envelope can form around a pitched wing or open from the rim of a blunt face, then narrow into a long streak. Moving control surfaces can reshape the flow. The effect follows the active vessel in external flight view.
 
 Emberwake uses stock Unity particle materials and generates its own soft texture. It stores preferences locally and leaves your vessels and game saves untouched. The effect is visual only. Heating, ablation, forces and flight controls stay unchanged. No other mods are required.
 
+## Switching effects
+
+Start with a copy of your KSP install and back up your saves. Try one source per effect. These are feature comparisons from the mod listings and Ember controls. The combinations have not been flight-tested together.
+
+| If you use | What Emberwake covers | How to switch |
+| --- | --- | --- |
+| [Firefly](https://spacedock.info/mod/3813/Firefly) | Atmospheric entry glow, bow and wake | Try Emberwake with Firefly disabled in a test install. Emberwake leaves stock effects active. Firefly’s planet and part configs stay specific to Firefly. |
+| [Reentry Particle Effect](https://spacedock.info/mod/819/reentr) or [Reentry Particle Effect Renewed](https://spacedock.info/mod/2373/Reentry%20Particle%20Effect%20Renewed) | Plasma trail and sparks | Disable the extra particle mod for your first flight. If you keep it, compare the result with Emberwake’s **F7 → Sparks** and **Plasma** layers off. |
+
+**Keep your heat shields and reentry physics mods.** Emberwake changes the appearance of the active vessel. It leaves heating, ablation and flight dynamics to KSP and your physics mods.
+
+**Quick check** · In external view, use **F7 → Start preview → Nose first**. Compare the same view in live flight after **End preview**. Preview alone cannot reveal every interaction with another mod.
+
+## Trail coordination
+
+Emberwake signals a live plasma trail on the active vessel to compatible versions of EmberLaunch and EmberBoom. A preview, sparks or bow glow alone do not send the signal. When the trail ends, emission can resume. This optional link works in memory and requires no extra installation. Other mods and stock effects are unchanged.
+
+## When the wake starts
+
+In live flight, use **F7 → Light → Wake starts**. The default is **680 m/s**. The slider ranges from **400 to 2,000 m/s** in steps of **10 m/s**. It applies throughout the flight. The visual target rises smoothly above the threshold and reaches the full ramp at 1.24 times that speed. Density and Mach affect the result. With no air there is no live glow. Preview uses simulated heat.
+
+The threshold is shared across looks. When loading preferences without a WakeStart value, Emberwake uses the previous ascent speed if present. A disabled early ascent setting maps to 1,050 m/s.
+
 ## Install or update
 
 1. Quit KSP. For an upgrade, back up your existing Emberwake folder outside GameData.
 2. Use the **KSP1125** download from the release. Merge its GameData folder into the game folder. For an upgrade you can replace just the DLL. Keep the existing PluginData folder.
-3. Check for exactly one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Launch KSP, enter flight and press **F7**. The panel should read **0.13.0**.
+3. Check for exactly one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Launch KSP, enter flight and press **F7**. The panel should read **0.15.0**.
 
 To uninstall, quit KSP and remove only GameData/Emberwake. Restore your backup to roll back. This preview targets Windows KSP 1.12.5. Other platform and graphics combinations need testing.
+
+## Panel layout
+
+The flight window uses the same opaque controls as EmberLaunch. Use the left column to switch between seven tuning pages. Preview and layer switches stay above the controls. Quality and shader selection are at the bottom. **My presets** opens five named slots. Emberwake runs independently and keeps its existing settings file. The source archive includes offline tests.
 
 ## First flight
 
@@ -23,7 +50,7 @@ To uninstall, quit KSP and remove only GameData/Emberwake. Restore your backup t
 
 ## Automatic geometry
 
-**F7 → Flow → Geometry** is on by default. The adjacent numbers show the projected area in square metres and the strength of the wake correction. A reading of 0% uses the original incidence response. Extra tip suppression is measured separately so a long round body can turn sideways without regaining a spike. Switch Geometry off for the 0.12.1 calculation at the same settings. Allow the normal geometry and pressure transitions to settle. The switch saves with your settings and named looks. Built-in presets leave it alone. Test correction remains available on the other tabs.
+**F7 → Flow → Geometry** is on by default. The adjacent numbers show the projected area in square metres and the strength of the wake correction. A reading of 0% uses the original incidence response. Extra tip suppression is measured separately so a long round body can turn sideways without regaining a spike. Switch Geometry off for the 0.12.1 calculation at the same settings. Allow the normal geometry and pressure transitions to settle. The switch saves with your settings and named looks. Built-in presets leave it alone. In preview, use Test correction on Move, Fill, Skin, Tail or Bow.
 
 The existing windward grid measures each occupied ray once. The front depth distribution estimates how quickly the face widens. The rear depth distribution estimates where the surface recedes. Projected area gives an equivalent diameter. The correction fades on swept or very thin silhouettes and when very few cells are available. No vessel labels or lists of parts select an aerodynamic profile.
 

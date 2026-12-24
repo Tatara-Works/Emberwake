@@ -1,4 +1,4 @@
-// Emberwake 0.13.0 | MIT. Optional per-part CPU collision queries.
+// Emberwake 0.15.0 | MIT. Optional per-part CPU collision queries.
 // No collision changes, scene raycasts, mesh edits, or additional cameras.
 using UnityEngine;
 namespace Emberwake

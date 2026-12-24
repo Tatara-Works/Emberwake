@@ -1,4 +1,4 @@
-// Emberwake 0.13.0 | MIT. Wind-space sections reused by all streaks.
+// Emberwake 0.15.0 | MIT. Wind-space sections reused by all streaks.
 using System;
 namespace Emberwake
 {

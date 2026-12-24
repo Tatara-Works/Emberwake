@@ -1,18 +1,18 @@
-// Emberwake 0.13.0 | MIT | KSP 1.12.5
+// Emberwake 0.15.0 | MIT | KSP 1.12.5
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Log = UnityEngine.Debug;
-[assembly:System.Reflection.AssemblyVersion("0.13.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.15.0.0")]
 [assembly:System.Reflection.AssemblyTitle("Emberwake")]
 
 namespace Emberwake
 {
 [KSPAddon(KSPAddon.Startup.Flight, false)]
-public sealed class EntryDisplay : MonoBehaviour
+public sealed partial class EntryDisplay : EmberPanel
 {
     const string Tag = "[Emberwake] ";
-    const string Version = "0.13.0";
+    const string Version = "0.15.0";
     readonly Flow flow = new Flow { HullGain = 1, BowGain = 1 };
     readonly Airflow airFlow = new Airflow();
     readonly Surface surface = new Surface();
@@ -50,7 +50,7 @@ public sealed class EntryDisplay : MonoBehaviour
     bool panel, preview, off, glow = true, wake = true, sparks = true, failed;
     float gain = 1, stretch = 1, previewLevel = .84f;
     string status = "Waiting for flight", shaderName = "pending";
-    Rect rect = new Rect(24, 110, 325, 631);
+    Rect rect = new Rect(24, 60, 620, 650);
     GUI.WindowFunction drawWindow;
     static V Convert(Vector3 a) { return new V(a.x, a.y, a.z); }
     static bool External()
@@ -156,6 +156,7 @@ public sealed class EntryDisplay : MonoBehaviour
     }
     void Hide()
     {
+        EmberInterop.TrailLink.Stop();
         flow.ResetLoad();
         actualPitch = 0;
         if (trackingTurn)
@@ -171,6 +172,7 @@ public sealed class EntryDisplay : MonoBehaviour
     }
     void DisposeFx()
     {
+        EmberInterop.TrailLink.Stop();
         if (billboards != null)
             billboards.enabled = false;
         if (anchor != null)
@@ -194,6 +196,7 @@ public sealed class EntryDisplay : MonoBehaviour
     }
     void OnDestroy()
     {
+        FreeIcons();
         CloseEditor();
         Flush();
         DisposeFx();
@@ -284,7 +287,7 @@ public sealed class EntryDisplay : MonoBehaviour
         double speed = v.srfSpeed;
         bool air =
             body != null && body.atmosphere && v.altitude < body.atmosphereDepth && !v.LandedOrSplashed;
-        float target = air ? Heat.Level(speed, v.atmDensity, v.mach) : 0;
+        float target = air ? Heat.Global(speed, v.atmDensity, v.mach, wakeStart) : 0;
         if (!air || !(speed > 400))
             level = 0;
         else
@@ -446,6 +449,10 @@ public sealed class EntryDisplay : MonoBehaviour
                     " fallback | " + flow.SkinCount + " face | " + flow.RimCount + " rim | " + count +
                     " dots");
         submitted = count;
+        if (!preview && flow.PlasmaCount > 0)
+            EmberInterop.TrailLink.Publish(v.id, Time.frameCount);
+        else
+            EmberInterop.TrailLink.Stop();
         status = preview ? (airFlow.Source == AirSource.Flight ? "Preview   /   Following velocity"
                             : airFlow.Source == AirSource.Nose ? "Preview   /   Nose first"
                                                                : "Preview   /   Tail first")
@@ -544,6 +551,16 @@ public sealed class EntryDisplay : MonoBehaviour
         p.Bind("WingGain", ref flow.WingGain, 0, 2, restore);
         p.Bind("Hotspots", ref hotspots, 0, 2, restore);
         p.Bind("Trail", ref trail, .5f, Flow.MaxTrail, restore);
+        if (layout && restore && !p.Values.ContainsKey("WakeStart"))
+        {
+            bool enabled = true;
+            p.Bind("EarlyAscent", ref enabled, true);
+            p.Bind("AscentStart", ref wakeStart, 600, 1050, true);
+            if (!enabled)
+                wakeStart = 1050;
+        }
+        if (layout)
+            p.Bind("WakeStart", ref wakeStart, 400, 2000, restore);
         p.Bind("PreviewHeat", ref previewLevel, .05f, 1, restore);
         p.Bind("Adaptive", ref flow.Adaptive, restore);
         p.Bind("Glow", ref glow, restore);
@@ -595,69 +612,6 @@ public sealed class EntryDisplay : MonoBehaviour
         editing = -1;
         InputLockManager.RemoveControlLock(EditorLock);
     }
-    void Presets()
-    {
-        GUI.Label(new Rect(14, 32, 295, 25), "My presets    /    " + saveStatus);
-        if (editing >= 0)
-        {
-            Profile old = settings.Looks[editing];
-            GUI.Label(new Rect(14, 76, 296, 26),
-                      old == null ? "Name this look" : "Replace " + old.Name + "?");
-            draft = GUI.TextField(new Rect(14, 113, 296, 30), draft, 20);
-            GUI.Label(new Rect(14, 152, 296, 26), "Letters, numbers, spaces and . _ - +");
-            if (GUI.Button(new Rect(14, 197, 142, 28), old == null ? "Save" : "Replace"))
-            {
-                var slot = new Profile { Name = Settings.Clean(draft) };
-                if (slot.Name.Length == 0)
-                    slot.Name = "Look " + (editing + 1);
-                Bind(slot, false, false);
-                settings.Looks[editing] = slot;
-                CloseEditor();
-                Flush(true);
-            }
-            if (GUI.Button(new Rect(166, 197, 144, 28), "Cancel"))
-                CloseEditor();
-            GUI.Label(new Rect(14, 252, 296, 48),
-                      "Ship controls are locked while naming a preset. Save or cancel to return.");
-            return;
-        }
-        GUI.Label(new Rect(14, 68, 296, 48),
-                  "Save a copy of the current look or load one into the active settings.");
-        for (int i = 0; i < Settings.Slots; i++)
-        {
-            int y = 133 + 58 * i;
-            Profile slot = settings.Looks[i];
-            GUI.Label(new Rect(14, y, 162, 28), slot == null ? "Empty " + (i + 1) : slot.Name);
-            if (GUI.Button(new Rect(179, y, 62, 26), "Save"))
-            {
-                editing = i;
-                draft = slot == null ? "" : slot.Name;
-                InputLockManager.SetControlLock(ControlTypes.ALL_SHIP_CONTROLS, EditorLock);
-            }
-            if (slot != null && GUI.Button(new Rect(247, y, 63, 26), "Load"))
-            {
-                int old = shaderIndex;
-                ApplyLook(Flow.Look.Vivid);
-                Bind(slot, true, false);
-                if (old != shaderIndex)
-                {
-                    DisposeFx();
-                    shaderName = "pending";
-                    failed = false;
-                }
-                surface.Clear();
-                manage = false;
-                Flush(true);
-            }
-        }
-        GUI.Label(
-            new Rect(14, 437, 296, 65),
-            "Changes save automatically on this installation. Preview mode and pitch stay in this flight.");
-        if (GUI.Button(new Rect(14, 525, 296, 28), "Save now"))
-            Flush(true);
-        if (GUI.Button(new Rect(14, 573, 296, 30), "Back to controls"))
-            manage = false;
-    }
     void ApplyLook(Flow.Look look)
     {
         flow.Apply(look, out gain, out stretch, out plasma, out trail, out quality, out previewLevel);
@@ -698,9 +652,7 @@ public sealed class EntryDisplay : MonoBehaviour
             }
             return;
         }
-        rect.x = Mathf.Clamp(rect.x, 0, Mathf.Max(0, Screen.width - rect.width));
-        rect.y = Mathf.Clamp(rect.y, 0, Mathf.Max(0, Screen.height - rect.height));
-        rect = GUI.Window(GetInstanceID(), rect, drawWindow, "Emberwake    /    " + Version);
+        Window(ref rect, drawWindow);
         Track();
         if (!panel)
         {
@@ -708,257 +660,9 @@ public sealed class EntryDisplay : MonoBehaviour
             Flush();
         }
     }
-    void Slider(int y, string label, ref float value, float min, float max, string suffix = "")
+    void Snapshot()
     {
-        GUI.Label(new Rect(14, y, 145, 23), label + "   " + value.ToString("F2") + suffix);
-        value = GUI.HorizontalSlider(new Rect(164, y + 7, 143, 20), value, min, max);
-    }
-    void Panel(int id)
-    {
-        if (GUI.Button(new Rect(293, 3, 26, 20), "×"))
-            panel = false;
-        if (manage)
-        {
-            Presets();
-            GUI.DragWindow(new Rect(0, 0, 285, 23));
-            return;
-        }
-        GUI.Label(new Rect(14, 26, 295, 21), status);
-        if (GUI.Button(new Rect(14, 52, 143, 28), off ? "Enable" : "Disable"))
-        {
-            off = !off;
-            if (off)
-                SetPreview(false);
-        }
-        if (GUI.Button(new Rect(164, 52, 146, 28), preview ? "End preview" : "Start preview"))
-            SetPreview(!preview);
-        if (preview)
-        {
-            PreviewMode picked =
-                (PreviewMode)GUI.Toolbar(new Rect(14, 86, 296, 24), (int)airFlow.Mode, previewModes);
-            if (picked != airFlow.Mode)
-            {
-                airFlow.Mode = picked;
-                nextScan = 0;
-            }
-            GUI.Label(new Rect(14, 115, 145, 23),
-                      "Simulated heat   " + Mathf.RoundToInt(previewLevel * 100) + "%");
-            previewLevel = GUI.HorizontalSlider(new Rect(165, 122, 142, 18), previewLevel, .05f, 1);
-        }
-        else
-        {
-            GUI.Label(new Rect(14, 86, 300, 23),
-                      "Live heat   " + Mathf.RoundToInt(level * 100) + "%    /    Surface velocity");
-            GUI.Label(new Rect(14, 115, 300, 23), "Direction controls available in preview");
-        }
-        if (GUI.Button(new Rect(14, 145, 94, 24), "Flight"))
-            ApplyLook(Flow.Look.Flight);
-        if (GUI.Button(new Rect(114, 145, 94, 24), "Vivid"))
-            ApplyLook(Flow.Look.Vivid);
-        if (GUI.Button(new Rect(214, 145, 96, 24), "Extreme"))
-            ApplyLook(Flow.Look.Extreme);
-        glow = GUI.Toggle(new Rect(14, 178, 68, 22), glow, " Glow");
-        wake = GUI.Toggle(new Rect(84, 178, 68, 22), wake, " Wake");
-        sparks = GUI.Toggle(new Rect(156, 178, 72, 22), sparks, " Sparks");
-        streaks = GUI.Toggle(new Rect(230, 178, 82, 22), streaks, " Plasma");
-        tunePage = GUI.Toolbar(new Rect(14, 204, 296, 22), tunePage, tuneModes);
-        if (tunePage == 0)
-        {
-            Slider(231, "Intensity", ref gain, .10f, 4);
-            Slider(258, "Near length", ref stretch, .35f, 3);
-            Slider(285, "Plasma", ref plasma, .10f, 6);
-            // A square ramp keeps short trails easy to dial in.
-            GUI.Label(new Rect(14, 312, 145, 23),
-                      "Trail   " + trail.ToString("F2") + (flow.ResponseWeight > 0 ? " × scale" : " × hull"));
-            float dial = Mathf.Sqrt((trail - .5f) / (Flow.MaxTrail - .5f));
-            float request = GUI.HorizontalSlider(new Rect(164, 319, 143, 20), dial, 0, 1);
-            if (dial != request)
-                trail = .5f + request * request * (Flow.MaxTrail - .5f);
-        }
-        else if (tunePage == 1)
-        {
-            Slider(231, "Spark speed", ref flow.SparkSpeed, 1, 12, "×");
-            Slider(258, "Tail speed", ref flow.TailSpeed, .4f, 2.5f, "×");
-            Slider(285, "Bloom", ref flow.Spread, 0, 2.8f);
-            Slider(312, "Breakup", ref flow.Breakup, 0, 2);
-        }
-        else if (tunePage == 2)
-        {
-            flow.FillEnabled = GUI.Toggle(new Rect(14, 231, 62, 23), flow.FillEnabled, " Fill");
-            if (GUI.Button(new Rect(79, 231, 72, 23), "Warm"))
-                flow.BlueMix = 0;
-            if (GUI.Button(new Rect(155, 231, 74, 23), "Rose"))
-                flow.BlueMix = .38f;
-            if (GUI.Button(new Rect(233, 231, 77, 23), "Blue"))
-                flow.BlueMix = 1;
-            Slider(258, "Density", ref flow.FillDensity, 0, 3);
-            Slider(285, "Width", ref flow.FillWidth, .55f, 1.6f);
-            Slider(312, "Blue mix", ref flow.BlueMix, 0, 1);
-        }
-        else if (tunePage == 6)
-        {
-            Slider(231, "Stand-off", ref flow.BowStandOff, .15f, 3, "×");
-            Slider(258, "Curvature", ref flow.BowCurve, 0, 2.5f);
-            Slider(285, "Thickness", ref flow.BowWidth, .45f, 2.5f, "×");
-            Slider(312, "Bow glow", ref flow.BowGain, 0, 3);
-        }
-        else if (tunePage == 5)
-        {
-            Slider(231, "Taper", ref flow.Taper, 0, 2);
-            Slider(258, "Volume", ref flow.Volume, .5f, 1.65f);
-            Slider(285, "Streak width", ref flow.StreakWidth, .5f, 3);
-            Slider(312, "Far glow", ref flow.FarGlow, 0, 4);
-        }
-        else if (tunePage == 4)
-        {
-            Slider(231, "Skirt", ref flow.SkirtGain, 0, 2.6f);
-            Slider(258, "Bulb length", ref flow.BulbLength, 1, 6, "×");
-            if (preview && airFlow.Mode == PreviewMode.Nose)
-            {
-                Slider(285, "Test pitch", ref demoPitch, -85, 85, "°");
-                if (GUI.Button(new Rect(14, 312, 94, 23), "Level"))
-                    demoPitch = 0;
-                if (GUI.Button(new Rect(114, 312, 94, 23), "35°"))
-                    demoPitch = 35;
-                if (GUI.Button(new Rect(214, 312, 96, 23), "75°"))
-                    demoPitch = 75;
-            }
-            else
-            {
-                GUI.Label(new Rect(14, 285, 300, 23),
-                          preview ? "Select Nose first for a pitch test." : "Following surface velocity");
-                GUI.Label(new Rect(14, 312, 300, 23),
-                          preview ? "Preview uses simulated heat."
-                                  : (active == null ? ""
-                                                    : ("Dynamic pressure   " +
-                                                       active.dynamicPressurekPa.ToString("F2") + " kPa")));
-            }
-        }
-        else
-        {
-            Slider(231, "Hull wrap", ref flow.HullGain, 0, 3);
-            Slider(258, "Nose wrap", ref flow.WrapGain, 0, 3);
-            Slider(285, "Transition", ref flow.SmoothSeconds, 0, .60f, " s");
-            Slider(312, "Extra tip", ref flow.ExtraReach, 0, .50f, " × hull");
-        }
-        quality = GUI.Toolbar(new Rect(14, 343, 296, 23), quality, densities);
-        GUI.Label(new Rect(14, 371, 298, 22), submitted + " / " + Flow.Capacity(quality) +
-                                                  " particles   ·   " +
-                                                  (submitted == 0 ? 0 : flow.PlasmaCount) + " plasma");
-        if (tunePage == 4)
-            GUI.Label(new Rect(14, 392, 300, 22),
-                      flow.Incidence.ToString("F1") + "°   /   Flare " +
-                          Mathf.RoundToInt(flow.Opening * 100) + "%   /   Bulb " +
-                          (submitted == 0 ? 0 : Mathf.RoundToInt(flow.SkirtReach)) + " m");
-        else if (tunePage == 6)
-            GUI.Label(new Rect(14, 392, 300, 22), !glow ? "Enable Glow for the bow"
-                                                  : submitted == 0 || flow.BowCount == 0
-                                                      ? "Bow inactive"
-                                                      : ("Front offset   " + flow.BowDistance.ToString("F2") +
-                                                         " m   /   " + flow.BowCount + " particles"));
-        else if (tunePage == 5)
-            GUI.Label(new Rect(14, 392, 300, 22),
-                      (submitted == 0 ? 0 : flow.ActiveSparks) + " sparks    /    " +
-                          (submitted == 0 ? 0 : Mathf.RoundToInt(flow.PeakReach)) + " m trail target");
-        else if (tunePage == 0)
-        {
-            if (GUI.Button(new Rect(14, 392, 44, 22), "−1"))
-                trail = Mathf.Max(.5f, trail - 1);
-            if (GUI.Button(new Rect(61, 392, 44, 22), "+1"))
-                trail = Mathf.Min(Flow.MaxTrail, trail + 1);
-            if (GUI.Button(new Rect(108, 392, 63, 22), "36×"))
-                trail = 36;
-            if (GUI.Button(new Rect(174, 392, 65, 22), "180×"))
-                trail = 180;
-            if (GUI.Button(new Rect(242, 392, 68, 22), "360×"))
-                trail = 360;
-        }
-        else if (tunePage == 3)
-        {
-            if (GUI.Button(new Rect(14, 392, 140, 23), surface.WingMode == 1   ? "Wings   /   Auto"
-                                                       : surface.WingMode == 2 ? "Wings   /   Wide"
-                                                                               : "Wings   /   Off"))
-            {
-                surface.WingMode = (surface.WingMode + 1) % 3;
-                nextScan = 0;
-            }
-            GUI.Label(new Rect(162, 392, 151, 23),
-                      estimating ? "Estimating"
-                      : !glow    ? "Enable Glow"
-                                 : (flow.WingPanels + "/" + surface.WingCandidates + " panels · " +
-                                    (flow.ModelTip ? "Model" : "Scan")));
-        }
-        else
-            GUI.Label(new Rect(14, 392, 300, 22),
-                      tunePage == 2 ? ((submitted == 0 ? 0 : flow.FillCount) + " fill particles    /    " +
-                                       (streaks ? "Plasma on" : "Enable Plasma"))
-                      : submitted > 0
-                          ? (flow.TracedParts + " traced   /   " + flow.EstimatedParts + " estimated")
-                          : (used + " parts") + "    /    " +
-                                (submitted == 0 ? 0 : Mathf.RoundToInt(flow.PeakReach)) + " m trail target");
-        if (tunePage == 6)
-            Slider(418, "Flare", ref flow.BowFlare, .25f, 2.5f, "×");
-        else if (tunePage == 4)
-            Slider(418, "Stretch", ref flow.SkirtLength, 0, 1.65f);
-        else if (tunePage == 5)
-            Slider(418, "Spark count", ref flow.SparkAmount, 0, 2, "×");
-        else
-            Slider(418, "Skin gap", ref skinGap, .02f, .60f, " m");
-        if (tunePage == 6)
-            Slider(445, "Drift", ref flow.BowDrift, 0, 1);
-        else if (tunePage == 4)
-            Slider(445, "Bow glow", ref flow.BowGain, 0, 3);
-        else if (tunePage == 5)
-            Slider(445, "Spark reach", ref flow.SparkReach, .25f, 2.5f, "×");
-        else if (tunePage == 3)
-            Slider(445, "Wing rim", ref flow.WingGain, 0, 2);
-        else
-            Slider(445, "Hot spots", ref hotspots, 0, 2);
-        if (tunePage == 4)
-        {
-            if (GUI.Button(new Rect(14, 475, 141, 23),
-                           flow.Adaptive ? "Geometry   /   On" : "Geometry   /   Off"))
-            {
-                flow.Adaptive = !flow.Adaptive;
-                nextScan = 0;
-            }
-            GUI.Label(new Rect(165, 475, 150, 23),
-                      submitted == 0 ? "Area   —"
-                                     : flow.Area.ToString("F1") + " m²  /  " +
-                                           Mathf.RoundToInt(flow.ResponseWeight * 100) + "%");
-        }
-        else
-        {
-            if (preview && GUI.Button(new Rect(14, 475, 141, 23), "Test correction"))
-                flow.motion.TestTurn();
-            if (!preview)
-                GUI.Label(new Rect(14, 475, 141, 23), "Steering response");
-            GUI.Label(new Rect(165, 475, 150, 23),
-                      "Surge    " + Mathf.RoundToInt(100 * flow.motion.Strength) + "%");
-        }
-        string shortName = shaderName.Replace("Legacy Shaders/Particles/", "").Replace("Particles/", "");
-        if (GUI.Button(new Rect(14, 505, 296, 25), "Shader  ›  " + shortName))
-        {
-            DisposeFx();
-            shaderIndex = (shaderIndex + 1) % shaders.Length;
-            shaderName = "pending";
-            failed = false;
-            Log.Log(Tag + "requesting next supported shader");
-        }
-        if (GUI.Button(new Rect(14, 536, 142, 26), "Reset layers"))
-        {
-            ApplyLook(Flow.Look.Vivid);
-            demoPitch = 0;
-            airFlow.Reset();
-            flow.motion.Reset();
-            trackingTurn = false;
-            surface.Clear();
-            nextScan = 0;
-        }
-        if (GUI.Button(new Rect(164, 536, 146, 26), "Log snapshot"))
-        {
-            Log.Log(
-                Tag + status + " | " + shaderName + " | preview mode=" + airFlow.Mode +
+        Log.Log(Tag + status + " | " + shaderName + " | preview mode=" + airFlow.Mode +
                 " plasma=" + (streaks ? plasma : 0) + " trail=" + trail + " density=" + densities[quality] +
                 " cells=" + flow.ExposedCells + " feeds=" + flow.FeedCount + " sheet=" + flow.SheetCount +
                 " taper=" + flow.Taper + " volume=" + flow.Volume + " streakWidth=" + flow.StreakWidth +
@@ -994,15 +698,6 @@ public sealed class EntryDisplay : MonoBehaviour
                 (active == null ? ""
                                 : " | speed=" + active.srfSpeed + " Mach=" + active.mach +
                                       " density=" + active.atmDensity));
-        }
-        if (GUI.Button(new Rect(14, 567, 145, 24), "Ultra   /   12×"))
-            ApplyLook(Flow.Look.Ultra);
-        if (GUI.Button(new Rect(165, 567, 145, 24), "Max   /   90×"))
-            ApplyLook(Flow.Look.Max);
-        if (GUI.Button(new Rect(14, 596, 108, 24), "My presets"))
-            manage = true;
-        GUI.Label(new Rect(131, 596, 183, 24), "F7    /    " + saveStatus);
-        GUI.DragWindow(new Rect(0, 0, 285, 23));
     }
 }
 }

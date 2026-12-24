@@ -1,4 +1,4 @@
-// Emberwake 0.13.0 | MIT. All units in the flow frame are metres.
+// Emberwake 0.15.0 | MIT. All units in the flow frame are metres.
 // +Z points downwind. This file has no Unity dependencies.
 using System;
 namespace Emberwake
@@ -65,6 +65,18 @@ internal static class Heat
     {
         f = Sat(f);
         return f * f * (3 - 2 * f);
+    }
+    // One threshold for all directions of flight. Move the rise and onset
+    // together while keeping density attenuation and the high-speed response.
+    public static float Global(double speed, double density, double mach, float start)
+    {
+        if (!(start >= 400 && start <= 2000 && speed > start && speed < 100000 && density > 0 &&
+              density < 200 && mach > 0 && mach < 1000))
+            return 0;
+        float ramp = Ease((float)((speed - start) / (.24 * start)));
+        float onset = .41f * Ease((float)Math.Sqrt(density / .055)) *
+                      (1 - Ease((float)((speed - Math.Max(1250, 1.25 * start)) / 450)));
+        return ramp * Math.Max(onset, Level(speed, density, mach));
     }
     // Artistic response to a convective heating proxy. No forces, temperatures or resources changed.
     public static float Level(double speed, double density, double mach)

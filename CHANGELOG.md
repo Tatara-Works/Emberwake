@@ -1,4 +1,27 @@
-# Emberwake 0.13.0
+# Emberwake changelog
+
+## 0.15.0
+
+**Light → Wake starts** now applies at every flight angle. The default is 680 m/s. The range is 400 to 2,000 m/s in 10 m/s steps. Preview heat stays independent. Existing early ascent preferences migrate on load.
+
+## 0.14.3
+
+Share live plasma visibility with EmberLaunch and EmberBoom. No changes to drawing or heat settings.
+
+## 0.14.2
+
+Adds an optional early ascent glow with a speed slider on the Light page. The original entry curve still controls descent.
+
+## 0.14.1
+
+Use the game runtime for string parsing, including the icon paths in the F7 panel. No visual model or preset changes.
+
+## 0.14.0
+
+Shared Ember controls for the F7 window and the preset manager. Seven tuning pages use an icon menu. Preview controls and layer toggles stay visible while tuning. Existing settings and the atmospheric rendering model are preserved.
+
+
+## 0.13.0
 
 Preview for Kerbal Space Program 1.12.5
 

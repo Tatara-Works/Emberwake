@@ -1,64 +1,44 @@
-# Emberwake
+# Emberwake 0.15.0
 
-**Reentry visuals for Kerbal Space Program 1.12.5** · v0.13.0 preview · MIT
+Emberwake shapes the glow, sparks and plasma trail around your craft as it moves through the atmosphere. It leaves heating, ablation and flight physics alone. No other mods required.
 
-Watch a thin line of light move along the nose of a spaceplane. Pitch up and the brightest patches slide across the bow, the wake opens around the wings, and the whole envelope draws down into a violet streak. Turn a capsule shield-first and the plasma peels away at the rim.
+> **Developed on Apple silicon**  
+> Test setup · Kerbal Space Program 1.12.5 for Windows running in CrossOver 26.2.0 with D3DMetal and MSync.
 
-![A synthetic delta wing pitches up and back, widening the glowing envelope behind it](media/entry.gif)
+## Switching to Emberwake
 
-*Offline render of the 0.13.0 particle model on a synthetic wing. In-game brightness and clipping depend on your camera and shader.*
-
-Emberwake follows the active vessel in external flight view. It samples the shape facing the airflow, so a new craft needs no profile or part configuration. It changes visuals only. Stock heating, ablation and flight physics stay intact. **No dependencies.**
+- **Firefly** · Try Emberwake on its own for reentry. Stock effects stay active. Firefly’s custom planet and part settings won’t carry over.
+- **Reentry Particle Effect** or **Reentry Particle Effect Renewed** · Disable the extra trail and sparks when using Emberwake.
 
 ## Install
 
-1. Quit KSP. Download **Emberwake-0.13.0-KSP1125.zip** from Releases. The source archive requires a build.
-2. Copy the enclosed `GameData/Emberwake` into your game's `GameData`. Upgrading from 0.12.1? Back up the folder outside the game and replace just the DLL to keep your presets.
-3. Check that you have one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Start a flight and press **F7**. Look for **0.13.0**.
+1. Quit KSP. Back up any existing `GameData/Emberwake` folder outside the game.
+2. Open [Emberwake-0.15.0-KSP1125.zip](https://github.com/Tatara-Works/Emberwake/releases/download/v0.15.0/Emberwake-0.15.0-KSP1125.zip) and copy its `GameData/Emberwake` folder into your game’s `GameData`. If upgrading, replace only `Plugins/Emberwake.dll` inside Emberwake and keep `PluginData`.
+3. Check for one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Start a flight in external view. The **F7** panel should show **0.15.0**.
 
-Targets the Windows build of KSP 1.12.5. Other builds and graphics backends need testing. To uninstall, quit the game and remove only `GameData/Emberwake`. Back up your looks first.
+## Try it on the runway
 
-## See it on the runway
+1. View a spaceplane from the side. Select **F7 → Start preview → Nose first**.
+2. In **Flow**, click **35°**, then **75°**. Watch the wake widen while the aircraft sits still. Click **Level** to reset the angle.
+3. Try **Bulb length** at **1×** and **4×**. For a capsule with the shield at the bottom, select **Tail first**.
+4. Select **End preview** to return to live flight. **F7** alone hides the panel.
 
-1. Place a spaceplane on the runway. In external view, turn the camera side-on and choose **F7 → Start preview → Nose first**.
-2. Open **Flow**. Switch from **35°** to **75°**, then **Level**. The simulated wind moves while your craft stays put. Try **Tail first** on a capsule with the shield at the bottom.
-3. At 75°, compare **Bulb length** at **1×** and **4×**. For a quieter look, try **Flight**. For the longest streak, try **Extreme**.
-4. Choose **End preview** for live flight. F7 hides the panel. Preview has no countdown.
+In live flight, choose **Light → Wake starts** to set the speed where the glow begins to build. Start at **680 m/s**. Visibility also depends on the atmosphere. Preview uses simulated heat.
 
-## Why shape matters in 0.13.0
+![A synthetic wing pitches into the airflow](media/entry.gif)
 
-A long rocket and a short capsule can present the same area to the wind. The first stays wide behind the nose. The second narrows almost immediately behind the rim. Emberwake now measures both the area and how quickly the sampled surfaces widen and recede. That changes the gap ahead of the craft, where the plasma lifts away, and the length of the streak. The correction fades on thin or swept shapes.
+*Offline illustration of the 0.13.0 particle model. The live speed control is new in 0.15.0.*
 
-![Two synthetic hulls at zero incidence with Geometry off on the left and on on the right](media/geometry.png)
+Changes save automatically. Look for **Saved**. Use **My presets** to keep up to five looks. Keep your settings and full game logs private.
 
-*Offline comparison at 84% preview heat. Each row keeps its own hull and camera fixed.*
+## What changed in 0.15.0
 
-Use **F7 → Flow → Geometry** to compare the previous response with the new one. The percentage shows how strongly the correction applies. A reading of **0%** can be exactly right for a swept wing.
+**Wake starts** replaces the ascent-only control. The same threshold now applies in a climb, level flight and descent. Set it from **400 to 2,000 m/s** in **10 m/s** steps. Older settings carry over. If you turned off early ascent, the new threshold starts at **1,050 m/s**.
 
-## Make it yours
+Coming from **0.13.0**? The F7 panel now groups controls into seven pages. Emberwake also signals live plasma to compatible versions of EmberLaunch and EmberBoom. Both integrations are optional.
 
-| Start with | Look | Particle ceiling | Trail setting |
-| --- | --- | ---: | ---: |
-| Flight | Tight bow, soft light, fewer sparks | 12,000 | 90× |
-| Vivid · default | Bright rim and a long violet taper | 18,000 | 180× |
-| Extreme | Broad skirt and extended streak | 18,000 | 360× |
+[Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE.txt) · Inspired by [Firefly](https://github.com/M1rageDev/Firefly) by M1rageDev.
 
-**Bow → Drift** controls the moving highlights. **Flow → Bulb length** extends the broad envelope up to 6×. Increase **Light → Trail** if the taper runs out of room. For slower machines, try **High** or **Light** before shortening the streak.
+## Why the first glow matters
 
-Changes save automatically. **My presets** holds five named looks. Check for **Saved** before leaving. All saves in this installation share those preferences. Preview starts off on each flight.
-
-## Troubleshooting and feedback
-
-- **No glow?** Test in external preview first. Check that Emberwake is enabled and cycle **Shader**. Live entry needs sufficient speed and atmospheric density.
-- **A squared-off nose or a long, uneven wake?** Open bay doors, unusual colliders and estimated bounds can produce a boxy silhouette. Compare the same view with Geometry off and on. Open and close the bay without moving the camera.
-- **Too bright or too slow?** Stock effects stay active. Try one entry mod at a time, then lower the quality tier. A long trail can disappear at the camera clipping distance.
-
-Include versions, quality, live or preview, orientation and a short reproduction when filing an issue. **Log snapshot** writes to the local game log. Share only reviewed Emberwake lines. Remove paths, account names and unrelated data. Preset names can appear in `PluginData/settings.ini` and its backup. Keep both private. Emberwake sends no telemetry and makes no update requests.
-
-See the [full guide](GUIDE.md) for layer controls, limits, settings recovery and source builds. The [changelog](CHANGELOG.md) includes a flight checklist.
-
-## Build and credits
-
-With Mono and mcs installed, run `./test.sh`. Set `MANAGED` to the absolute path of your local KSP 1.12.5 `KSP_x64_Data/Managed` folder, then run `./build.sh`. Keep game libraries outside the repository.
-
-Inspired by [Firefly](https://github.com/M1rageDev/Firefly) by M1rageDev. Emberwake supplies its own implementation and procedural texture. No game libraries or third-party plugins are included. [MIT license](LICENSE.txt).
+On a long, shallow approach, the first light along the edge of a wing is easy to miss. I wanted to be able to move that moment earlier or later in the flight and keep the shape of the wake I’d already tuned.
