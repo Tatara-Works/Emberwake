@@ -1,6 +1,6 @@
 # Emberwake guide
 
-**Atmospheric entry visuals for Kerbal Space Program 1.12.5** · 0.15.0 preview · MIT
+**Atmospheric entry visuals for Kerbal Space Program 1.12.5** · 0.15.3 preview · MIT code · separate badge terms
 
 A thin luminous bow hugs the leading edge. A flared envelope can form around a pitched wing or open from the rim of a blunt face, then narrow into a long streak. Moving control surfaces can reshape the flow. The effect follows the active vessel in external flight view.
 
@@ -25,32 +25,40 @@ Emberwake signals a live plasma trail on the active vessel to compatible version
 
 ## When the wake starts
 
-In live flight, use **F7 → Light → Wake starts**. The default is **680 m/s**. The slider ranges from **400 to 2,000 m/s** in steps of **10 m/s**. It applies throughout the flight. The visual target rises smoothly above the threshold and reaches the full ramp at 1.24 times that speed. Density and Mach affect the result. With no air there is no live glow. Preview uses simulated heat.
+In live flight, use **F7 → Wake starts**. The default is **680 m/s**. The slider ranges from **400 to 2,000 m/s** in steps of **10 m/s**. It applies throughout the flight. The visual target rises smoothly above the threshold and reaches the full ramp at 1.24 times that speed. Density and Mach affect the result. With no air there is no live glow. Preview uses simulated heat.
 
 The threshold is shared across looks. When loading preferences without a WakeStart value, Emberwake uses the previous ascent speed if present. A disabled early ascent setting maps to 1,050 m/s.
 
 ## Install or update
 
 1. Quit KSP. For an upgrade, back up your existing Emberwake folder outside GameData.
-2. Use the **KSP1125** download from the release. Merge its GameData folder into the game folder. For an upgrade you can replace just the DLL. Keep the existing PluginData folder.
-3. Check for exactly one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Launch KSP, enter flight and press **F7**. The panel should read **0.15.0**.
+2. Use the **KSP1125** download from the release. Merge its GameData folder into the game folder. For an upgrade you can replace the DLL and documentation. Keep the existing PluginData folder.
+3. Check for exactly one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Launch KSP, enter flight and press **F7**. The panel should read **0.15.3**.
 
 To uninstall, quit KSP and remove only GameData/Emberwake. Restore your backup to roll back. This preview targets Windows KSP 1.12.5. Other platform and graphics combinations need testing.
 
 ## Panel layout
 
-The flight window uses the same opaque controls as EmberLaunch. Use the left column to switch between seven tuning pages. Preview and layer switches stay above the controls. Quality and shader selection are at the bottom. **My presets** opens five named slots. Emberwake runs independently and keeps its existing settings file. The source archive includes offline tests.
+**F7** opens the flight panel. In **Quick view**, adjust intensity, plasma, trail length, wake start speed and particle budget. **Wing geometry** jumps to Skin and **Bow optics** jumps to Bow. **Fine tune** opens the detailed pages used throughout this guide. **My presets** holds five named looks.
+
+### B9 Procedural Wings
+
+Start a nose-first preview and select **Wing geometry**. Keep **Glow** on and set **Wings / Auto**. Check the wing roots and tips from above and below. On supported B9 wings, Emberwake uses the visible wing mesh to place the glow more closely along the leading edge. Unsupported geometry can still use the regular outline estimate. If a panel looks wrong, compare Auto with Wings off at the same angle. Please include the wing type and a cropped comparison in any report.
+
+### Experimental bow refraction
+
+From the side, look at the edge of the luminous bow against a detailed background. The effect may be faint or missing on some graphics setups. If terrain appears through clouds near the horizon or the effect impacts frame rate, open **Bow optics** in Quick view and set **Refraction** to **Off**. This keeps plasma, sparks and glow available.
 
 ## First flight
 
 1. In external flight view press **F7 → Start preview → Nose first**. Try this on the runway or in vacuum. Preview runs until you end it, disable the effect, leave external view or change or unload the active craft. F7 hides the panel and leaves an End preview button.
-2. View the craft from the side. Try **Flow → 35°**, then **75°** and **Level**. The test rotates simulated wind and leaves the controls alone. Compare the three presets while holding the same pose.
+2. View the craft from the side. Try **Fine tune → Flow → 35°**, then **75°** and **Level**. The test rotates simulated wind and leaves the controls alone. Compare the presets while holding the same pose.
 3. In **Bow**, try **Stand-off** at 0.6× and 1.7×. Change **Curvature** to see the cap round over. Raise **Drift** for moving patches of light. Switch off Bow glow to see the underlying skin.
 4. Choose **End preview** to return to live entry.
 
 ## Automatic geometry
 
-**F7 → Flow → Geometry** is on by default. The adjacent numbers show the projected area in square metres and the strength of the wake correction. A reading of 0% uses the original incidence response. Extra tip suppression is measured separately so a long round body can turn sideways without regaining a spike. Switch Geometry off for the 0.12.1 calculation at the same settings. Allow the normal geometry and pressure transitions to settle. The switch saves with your settings and named looks. Built-in presets leave it alone. In preview, use Test correction on Move, Fill, Skin, Tail or Bow.
+**F7 → Fine tune → Flow → Geometry** is on by default. The adjacent numbers show the projected area in square metres and the strength of the wake correction. A reading of 0% uses the original incidence response. Extra tip suppression is measured separately so a long round body can turn sideways without regaining a spike. Switch Geometry off for the 0.12.1 calculation at the same settings. Allow the normal geometry and pressure transitions to settle. The switch saves with your settings and named looks. Built-in presets leave it alone. In preview, use Test correction on Move, Fill, Skin, Tail or Bow.
 
 The existing windward grid measures each occupied ray once. The front depth distribution estimates how quickly the face widens. The rear depth distribution estimates where the surface recedes. Projected area gives an equivalent diameter. The correction fades on swept or very thin silhouettes and when very few cells are available. No vessel labels or lists of parts select an aerodynamic profile.
 
@@ -71,7 +79,7 @@ The file is `GameData/Emberwake/PluginData/settings.ini`. The previous file is k
 
 ## Bulb length
 
-In **F7 → Flow**, turn **Bulb length** from 1× to 6× to extend the broad luminous envelope and its fill before it narrows into the distant streak. The leading shoulder stays put. A metre readout shows the target before fading. The total trail bounds the extension, so increase **Light → Trail** if the bulb stops growing. The effect is clearest in side view at high incidence with Plasma on.
+In **F7 → Fine tune → Flow**, turn **Bulb length** from 1× to 6× to extend the broad luminous envelope and its fill before it narrows into the distant streak. The leading shoulder stays put. A metre readout shows the target before fading. The total trail bounds the extension, so increase **Light → Trail** if the bulb stops growing. The effect is clearest in side view at high incidence with Plasma on.
 
 Compare **1×** (the original shape) and **4×** at 75° using Vivid. Flight and Vivid start at 1.35×, Extreme at 2× and the two legacy presets at 1×. **Flow → Stretch** controls the pitch response, while **Tail → Taper** shapes the narrowing section.
 
@@ -141,8 +149,8 @@ Install Mono with mcs. Set MANAGED to the absolute path of the game's KSP_x64_Da
 ./build.sh
 ```
 
-The numerical and file checks require only Mono. The test script saves and reloads temporary preferences in separate processes. The build writes GameData/Emberwake/Plugins/Emberwake.dll. Keep reference libraries outside the repository. To review a visual change, compare the same pitch, heat and shader at the same camera distance. See CHANGELOG.md for the preview test plan.
+The numerical and file checks require only Mono. The test script saves and reloads temporary preferences in separate processes. The build writes GameData/Emberwake/Plugins/Emberwake.dll. Keep reference libraries outside the repository. To review a visual change, compare the same pitch, heat and shader at the same camera distance. The build embeds the included Mission.png badge.
 
 ## Credits
 
-Inspired by [Firefly](https://github.com/M1rageDev/Firefly) by M1rageDev. Emberwake ships its own implementation. No Firefly assets, plugins or game libraries are bundled. See LICENSE.txt for the MIT license.
+Inspired by [Firefly](https://github.com/M1rageDev/Firefly) by M1rageDev. Emberwake ships its own implementation. No Firefly assets, plugins or game libraries are bundled. See LICENSE.txt for the MIT code license and separate mission badge terms.

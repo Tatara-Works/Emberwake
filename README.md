@@ -1,44 +1,39 @@
-# Emberwake 0.15.0
+# Emberwake 0.15.3 — Leading Edge
 
-Emberwake shapes the glow, sparks and plasma trail around your craft as it moves through the atmosphere. It leaves heating, ablation and flight physics alone. No other mods required.
+Reentry plasma, sparks and a glowing wake follow the shape of your craft. Pitch a spaceplane into the airflow or turn a capsule shield first to see the wake change. The mod is visual only. KSP handles heating, ablation and flight physics.
 
-> **Developed on Apple silicon**  
-> Test setup · Kerbal Space Program 1.12.5 for Windows running in CrossOver 26.2.0 with D3DMetal and MSync.
+**Kerbal Space Program 1.12.5** · **F7** in external flight view · No other mods required
 
-## Switching to Emberwake
+[SpaceDock](https://spacedock.info/mod/5027/Emberwake) · [GitHub releases](https://github.com/Tatara-Works/Emberwake/releases) · [Flight guide](GUIDE.md) · [Changelog](CHANGELOG.md)
 
-- **Firefly** · Try Emberwake on its own for reentry. Stock effects stay active. Firefly’s custom planet and part settings won’t carry over.
-- **Reentry Particle Effect** or **Reentry Particle Effect Renewed** · Disable the extra trail and sparks when using Emberwake.
+## What's new
 
-## Install
+- B9 Procedural Wings get a closer match between the glow and the visible leading edge when Emberwake can read the wing geometry. Unsupported panels keep the existing fallback.
+- The new Quick view brings intensity, plasma, trail length, wake start speed and particle budget together. Fine tune and My presets remain available.
+- Experimental bow refraction bends the background along the luminous front. Visibility depends on the camera and graphics setup. If it is missing or you see terrain through clouds, set **F7 → Bow optics → Refraction** to **Off**. Glow, sparks and plasma remain available.
 
-1. Quit KSP. Back up any existing `GameData/Emberwake` folder outside the game.
-2. Open [Emberwake-0.15.0-KSP1125.zip](https://github.com/Tatara-Works/Emberwake/releases/download/v0.15.0/Emberwake-0.15.0-KSP1125.zip) and copy its `GameData/Emberwake` folder into your game’s `GameData`. If upgrading, replace only `Plugins/Emberwake.dll` inside Emberwake and keep `PluginData`.
-3. Check for one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Start a flight in external view. The **F7** panel should show **0.15.0**.
+## Install and update
 
-## Try it on the runway
+1. Quit KSP. Back up any existing Emberwake folder outside the game.
+2. Use the **KSP1125** player ZIP. Copy its `GameData/Emberwake` folder inside your game's `GameData`. If upgrading, replace the DLL and bundled documentation inside the existing folder. Keep your `PluginData` folder for settings and presets.
+3. Check for a single copy of `GameData/Emberwake/Plugins/Emberwake.dll`. In flight, press **F7** and look for **0.15.3**.
 
-1. View a spaceplane from the side. Select **F7 → Start preview → Nose first**.
-2. In **Flow**, click **35°**, then **75°**. Watch the wake widen while the aircraft sits still. Click **Level** to reset the angle.
-3. Try **Bulb length** at **1×** and **4×**. For a capsule with the shield at the bottom, select **Tail first**.
-4. Select **End preview** to return to live flight. **F7** alone hides the panel.
+Stock effects stay active. If another mod adds reentry visuals, try one at a time to avoid duplicate layers.
 
-In live flight, choose **Light → Wake starts** to set the speed where the glow begins to build. Start at **680 m/s**. Visibility also depends on the atmosphere. Preview uses simulated heat.
+## First flight
 
-![A synthetic wing pitches into the airflow](media/entry.gif)
+1. View a spaceplane from the side and press **F7 → Start preview → Nose first**. For a capsule with the heat shield at the base, select **Tail first**.
+2. Choose **Wing geometry** in Quick view. Try **Wings / Auto** with **Glow** enabled. Inspect the roots and tips as you move the control surfaces.
+3. Choose **Flow** in Fine tune, compare **35°** with **75°**, then select **Level**. Choose **End preview** to return to live flight.
 
-*Offline illustration of the 0.13.0 particle model. The live speed control is new in 0.15.0.*
+Settings save locally. Use **Save now** to write them immediately. Preview uses simulated heat. Closing the panel alone leaves preview active.
 
-Changes save automatically. Look for **Saved**. Use **My presets** to keep up to five looks. Keep your settings and full game logs private.
+## Flight reports
 
-## What changed in 0.15.0
+Developed on Apple Silicon using the Windows version of KSP through CrossOver. Reports from Windows, Linux and lower-spec systems are welcome. Include your operating system, GPU, graphics mods, craft, view and whether you used preview or live flight. Please remove personal paths from any shared log excerpts.
 
-**Wake starts** replaces the ascent-only control. The same threshold now applies in a climb, level flight and descent. Set it from **400 to 2,000 m/s** in **10 m/s** steps. Older settings carry over. If you turned off early ascent, the new threshold starts at **1,050 m/s**.
+## Build
 
-Coming from **0.13.0**? The F7 panel now groups controls into seven pages. Emberwake also signals live plasma to compatible versions of EmberLaunch and EmberBoom. Both integrations are optional.
+The source archive includes the build scripts and offline tests. See [Building from source](GUIDE.md#building-from-source). The game assemblies are required locally and are not redistributed.
 
-[Guide](GUIDE.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE.txt) · Inspired by [Firefly](https://github.com/M1rageDev/Firefly) by M1rageDev.
-
-## Why the first glow matters
-
-On a long, shallow approach, the first light along the edge of a wing is easy to miss. I wanted to be able to move that moment earlier or later in the flight and keep the shape of the wake I’d already tuned.
+Inspired by [Firefly](https://github.com/M1rageDev/Firefly) by M1rageDev. [MIT code and separate mission artwork terms](LICENSE.txt). Developed by [Tatara Works](https://tataraworks.com/).

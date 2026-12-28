@@ -1,9 +1,9 @@
-// Emberwake 0.15.0 | MIT | KSP 1.12.5
+// Emberwake 0.15.3 | MIT | KSP 1.12.5
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Log = UnityEngine.Debug;
-[assembly:System.Reflection.AssemblyVersion("0.15.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.15.3.0")]
 [assembly:System.Reflection.AssemblyTitle("Emberwake")]
 
 namespace Emberwake
@@ -12,7 +12,7 @@ namespace Emberwake
 public sealed partial class EntryDisplay : EmberPanel
 {
     const string Tag = "[Emberwake] ";
-    const string Version = "0.15.0";
+    const string Version = "0.15.3";
     readonly Flow flow = new Flow { HullGain = 1, BowGain = 1 };
     readonly Airflow airFlow = new Airflow();
     readonly Surface surface = new Surface();
@@ -156,6 +156,7 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void Hide()
     {
+        StopRefraction();
         EmberInterop.TrailLink.Stop();
         flow.ResetLoad();
         actualPitch = 0;
@@ -172,6 +173,7 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void DisposeFx()
     {
+        StopRefraction();
         EmberInterop.TrailLink.Stop();
         if (billboards != null)
             billboards.enabled = false;
@@ -443,6 +445,7 @@ public sealed partial class EntryDisplay : EmberPanel
             buffer[i].randomSeed = (uint)(i + 1);
         }
         ps.SetParticles(buffer, count);
+        ShowRefraction();
         billboards.enabled = true;
         if (submitted == 0)
             Log.Log(Tag + (preview ? "preview" : "live") + " drawing | " + used + " proxies | " + fallbacks +
@@ -468,8 +471,14 @@ public sealed partial class EntryDisplay : EmberPanel
             Part p = v.parts[i];
             if (p == null || p.ShieldedFromAirstream)
                 continue;
-            if (!estimating && flow.WingGain > 0 && flow.HullGain > 0)
-                surface.ConsiderWing(p);
+            Solid panelBounds;
+            if (!estimating && flow.WingGain > 0 && flow.HullGain > 0 &&
+                surface.ConsiderWing(p,out panelBounds))
+            {
+                surface.Register(p);
+                flow.shapes[used++]=panelBounds;
+                continue;
+            }
             Transform t = p.transform;
             Quaternion basis = worldToWind * t.rotation;
             var cube = p.DragCubes;
@@ -518,6 +527,7 @@ public sealed partial class EntryDisplay : EmberPanel
     const string EditorLock = "Emberwake.PresetName";
     void Bind(Profile p, bool restore, bool layout)
     {
+        BindBow(p, restore);
         p.Bind("Intensity", ref gain, .10f, 4, restore);
         p.Bind("NearLength", ref stretch, .35f, 3, restore);
         p.Bind("Plasma", ref plasma, .10f, 6, restore);

@@ -1,4 +1,4 @@
-// Emberwake 0.15.0 | MIT. Wind-space sections reused by all streaks.
+// Emberwake 0.15.3 | MIT. Wind-space sections reused by all streaks.
 using System;
 namespace Emberwake
 {
@@ -418,6 +418,167 @@ internal sealed class WingEdges
         }
         Visible++;
         return true;
+    }
+}
+// Keep the same leading-edge seed when the vessel part list changes.
+internal sealed class WingSlots
+{
+    readonly object[] owners = new object[WingEdges.Panels];
+    readonly bool[] used = new bool[WingEdges.Panels];
+    public readonly int[] ids = new int[WingEdges.Panels];
+    public void Clear() { Array.Clear(owners, 0, owners.Length); }
+    public void Match(object[] parts, int count)
+    {
+        Array.Clear(used, 0, used.Length);
+        for (int i = 0; i < count; i++)
+        {
+            ids[i] = -1;
+            for (int j = 0; j < owners.Length; j++)
+                if (!used[j] && ReferenceEquals(owners[j], parts[i]))
+                {
+                    ids[i] = j;
+                    used[j] = true;
+                    break;
+                }
+        }
+        // Prefer an unused slot so departing panels can fade in place.
+        for (int i = 0; i < count; i++)
+        {
+            if (ids[i] >= 0) continue;
+            int free = -1;
+            for (int j = 0; j < owners.Length; j++)
+                if (!used[j])
+                {
+                    free = j;
+                    if (owners[j] == null) break;
+                }
+            ids[i] = free;
+            used[free] = true;
+            owners[free] = parts[i];
+        }
+        for (int j = 0; j < owners.Length; j++)
+            if (!used[j]) owners[j] = null;
+    }
+}
+// Procedural parts often have a collision hull covering only the centre
+// section. One fresh, wind-space triangle snapshot feeds both the hull and
+// leading edge. Never reuse a deformed mesh by instance ID alone.
+internal interface IWingGrid
+{
+    WingGrid Grid { get; }
+}
+internal sealed class WingGrid
+{
+    public const int MaxVertices = 98304, MaxIndices = 196608;
+    readonly V[] points = new V[MaxVertices];
+    readonly bool[] referenced = new bool[MaxVertices];
+    readonly int[] indices = new int[MaxIndices];
+    struct Range
+    {
+        public int v0,v1,i0,i1;
+    }
+    readonly Range[] span = new Range[Flow.MaxParts];
+    V low,high;
+    int v0,i0,tests;
+    public int Vertices { get; private set; }
+    public int Indices { get; private set; }
+    public void Reset()
+    {
+        Array.Clear(span,0,span.Length);
+        Vertices=Indices=tests=0;
+    }
+    public void Begin()
+    {
+        v0=Vertices; i0=Indices;
+        low=new V(Flow.Miss,Flow.Miss,Flow.Miss);
+        high=low*(-1);
+    }
+    public void Abort() { Vertices=v0; Indices=i0; }
+    public void Vertex(V p)
+    {
+        referenced[Vertices]=false;
+        points[Vertices++]=p;
+    }
+    void Use(int i)
+    {
+        indices[Indices++]=i;
+        if(referenced[i]) return;
+        referenced[i]=true;
+        V p=points[i];
+        low=new V(Math.Min(low.x,p.x),Math.Min(low.y,p.y),Math.Min(low.z,p.z));
+        high=new V(Math.Max(high.x,p.x),Math.Max(high.y,p.y),Math.Max(high.z,p.z));
+    }
+    public void Triangle(int start,int a,int b,int c)
+    {
+        if(a<0||b<0||c<0||a>=Vertices-start||b>=Vertices-start||c>=Vertices-start||
+           a==b||b==c||a==c||Indices>MaxIndices-3) return;
+        a+=start;b+=start;c+=start;
+        if(!points[a].Within(215)||!points[b].Within(215)||!points[c].Within(215)) return;
+        V ab=points[b]-points[a],ac=points[c]-points[a];
+        V cross=new V(ab.y*ac.z-ab.z*ac.y,ab.z*ac.x-ab.x*ac.z,ab.x*ac.y-ab.y*ac.x);
+        if(cross.Dot(cross)<1e-16f) return;
+        Use(a); Use(b); Use(c);
+    }
+    public bool Finish(int index,out Solid shape)
+    {
+        shape=new Solid();
+        if(Indices<=i0||index<0||index>=span.Length) { Abort(); return false; }
+        V r=(high-low)*.5f;
+        r=new V(Math.Max(.003f,r.x),Math.Max(.003f,r.y),Math.Max(.003f,r.z));
+        shape=new Solid((low+high)*.5f,new V(1,0,0),new V(0,1,0),new V(0,0,1),r);
+        shape.round=false;
+        if(!shape.Valid){Abort(); return false;}
+        span[index]=new Range {v0=v0,v1=Vertices,i0=i0,i1=Indices};
+        return true;
+    }
+    public bool Has(int index) {return span[index].i1>0;}
+    public void Outline(int index,WingEdges edges)
+    {
+        Range range=span[index];
+        for(int i=range.v0;i<range.v1;i++)
+            if(referenced[i])edges.Point(points[i]);
+    }
+    // Two-sided depth rasterization, in metres. Untouched cells stay
+    // empty. On exhaustion the caller discards the partial pass and falls
+    // back to its normal collider queries for the entire part.
+    public int Raster(int index,float ox,float oy,float step,int stride,int left,int right,
+                      int bottom,int top,float[] front,float[] rear)
+    {
+        Range range=span[index];
+        if(range.i1==0 || tests>=180000)return -1;
+        int hits=0;
+        for(int j=bottom;j<=top;j++)for(int i=left;i<=right;i++)
+        {
+            front[j*stride+i]=Flow.Miss;rear[j*stride+i]=-Flow.Miss;
+        }
+        float inv=1/step;
+        for(int k=range.i0;k<range.i1;k+=3)
+        {
+            V a=points[indices[k]],b=points[indices[k+1]],c=points[indices[k+2]];
+            V ab=b-a,ac=c-a;
+            float area=ab.x*ac.y-ab.y*ac.x;
+            if(Math.Abs(area)<1e-10f)continue;
+            float scale=1/area;
+            int x0=Math.Max(left,(int)Math.Ceiling((Math.Min(a.x,Math.Min(b.x,c.x))-ox)*inv-.0001f));
+            int x1=Math.Min(right,(int)Math.Floor((Math.Max(a.x,Math.Max(b.x,c.x))-ox)*inv+.0001f));
+            int y0=Math.Max(bottom,(int)Math.Ceiling((Math.Min(a.y,Math.Min(b.y,c.y))-oy)*inv-.0001f));
+            int y1=Math.Min(top,(int)Math.Floor((Math.Max(a.y,Math.Max(b.y,c.y))-oy)*inv+.0001f));
+            if(x1<x0||y1<y0)continue;
+            tests+=(x1-x0+1)*(y1-y0+1);
+            if(tests>180000)return -1;
+            for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++)
+            {
+                float x=ox+i*step-a.x,y=oy+j*step-a.y;
+                float u=(x*ac.y-y*ac.x)*scale,v=(ab.x*y-ab.y*x)*scale;
+                if(u<-.00002f||v<-.00002f||u+v>1.00002f)continue;
+                int h=j*stride+i;
+                float z=a.z+ab.z*u+ac.z*v;
+                if(front[h]==Flow.Miss)hits++;
+                front[h]=Math.Min(front[h],z);
+                rear[h]=Math.Max(rear[h],z);
+            }
+        }
+        return hits>0?hits:-1;
     }
 }
 }

@@ -85,6 +85,7 @@ public static class Input
     public static bool GetKeyDown(KeyCode k) { return false; }
     public static bool GetKey(KeyCode k) { return false; }
     public static Vector3 mousePosition;
+    public static bool GetMouseButton(int n) { return false; }
 }
 public static class Debug
 {
@@ -191,6 +192,7 @@ public class Event
 public static class GUIUtility
 {
     public static int hotControl;
+    public static int GetControlID(int hint, FocusType f) { return hint; }
     public static int GetControlID(FocusType f, Rect r) { return 1 + (int)r.x * 1000 + (int)r.y; }
 }
 public static class Screen
@@ -199,6 +201,7 @@ public static class Screen
 }
 public class GUI
 {
+    public static bool enabled = true;
     public static GUI skin = new GUI();
     public GUIStyle label = new GUIStyle(), textField = new GUIStyle();
     public static Matrix4x4 matrix;
@@ -304,7 +307,15 @@ public sealed partial class EntryDisplay : EmberPanel
     void Run()
     {
         OnGUI();
-        Test(wakeStart == 680);
+        Test(wakeStart == 680 && !fineTune);
+        Click(55,606);
+        Test(fineTune && tunePage==3);
+        Click(335,24);
+        Test(!fineTune);
+        Click(210,607);
+        Test(fineTune && tunePage==6);
+        Click(55,253);
+        Test(tunePage==0);
         Event.current.mousePosition = new Vector2(322, 509);
         Event.current.type = EventType.MouseDown;
         OnGUI();
@@ -326,6 +337,27 @@ public sealed partial class EntryDisplay : EmberPanel
             OnGUI();
             Test(tunePage == i);
         }
+        Test(refraction==1 && !flipBow);
+        Event.current.mousePosition = new Vector2(320, 509);
+        Event.current.type=EventType.MouseDown;
+        OnGUI();
+        Test(refraction==0);
+        Event.current.mousePosition = new Vector2(437,509);
+        Event.current.type=EventType.MouseUp;
+        OnGUI();
+        Test(refraction==24);
+        Event.current.type=EventType.Repaint;
+        Click(550,509);
+        Test(flipBow && !bowAfterAlpha);
+        Click(244,464);
+        Test(bowAfterAlpha);
+        var optics=new Profile();
+        BindBow(optics,false);
+        refraction=1;flipBow=bowAfterAlpha=false;
+        BindBow(optics,true);
+        Test(refraction==24 && flipBow && bowAfterAlpha);
+        BindBow(new Profile(),true);
+        Test(refraction==24 && flipBow && bowAfterAlpha);
         Click(65, 430);
         Click(401, 350);
         Test(demoPitch == 35);

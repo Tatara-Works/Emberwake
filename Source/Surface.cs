@@ -1,9 +1,9 @@
-// Emberwake 0.15.0 | MIT. Optional per-part CPU collision queries.
+// Emberwake 0.15.3 | MIT. Optional per-part CPU collision queries.
 // No collision changes, scene raycasts, mesh edits, or additional cameras.
 using UnityEngine;
 namespace Emberwake
 {
-internal sealed class Surface : ISurface, IVisualTip, IWingSource
+internal sealed class Surface : ISurface, IVisualTip, IWingSource, IWingGrid
 {
     public int WingMode = 1; // 0 off, 1 known procedural parts, 2 broader wing search
     public int WingCandidates { get; private set; }
@@ -26,17 +26,19 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
                (Contains(s, "procedural") &&
                 (Contains(s, "wing") || Contains(s, "b9") || Contains(s, "controlsurface")));
     }
-    public void ConsiderWing(Part p)
+    public bool ConsiderWing(Part p,out Solid shape)
     {
+        shape=new Solid();
         if (WingMode == 0 || WingCandidates >= WingEdges.Panels)
-            return;
+            return false;
         string name = p.partInfo != null ? p.partInfo.name : p.name;
-        bool include = Procedural(name);
+        bool procedural = Procedural(name);
+        bool include = procedural;
         if (WingMode == 2)
             include |= Contains(name, "wing") || Contains(name, "elevon") || Contains(name, "aero") ||
                        Contains(name, "controlsurf") || Contains(name, "b9");
         var modules = p.Modules;
-        if (!include && modules != null)
+        if (!procedural && modules != null)
         {
             for (int j = 0; j < modules.Count; j++)
             {
@@ -44,16 +46,115 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
                 if (mod == null)
                     continue;
                 string id = mod.moduleName;
-                if (Procedural(id) || Procedural(mod.GetType().Name) ||
-                    (WingMode == 2 && (Contains(id, "liftingSurface") || Contains(id, "ControlSurface"))))
+                if (Procedural(id) || Procedural(mod.GetType().Name))
                 {
-                    include = true;
+                    include = procedural = true;
                     break;
                 }
+                if (WingMode == 2 && (Contains(id, "liftingSurface") || Contains(id, "ControlSurface")))
+                    include = true;
             }
         }
-        if (include)
-            wingParts[WingCandidates++] = p;
+        if(!include)return false;
+        int candidate=WingCandidates++;
+        wingParts[candidate]=p;
+        wingOwners[candidate]=-1;
+        namedWing[candidate] = false;
+        if (!procedural) return false;
+        try { return Snapshot(p, candidate, out shape); }
+        catch (System.Exception e)
+        {
+            if (!warned)
+                UnityEngine.Debug.LogWarning("[Emberwake] Wing mesh unavailable. Using collider. " + e.GetType().Name);
+            warned = true;
+            return false;
+        }
+    }
+    public WingGrid Grid { get; private set; }
+    readonly bool[] namedWing = new bool[WingEdges.Panels];
+    readonly int[] wingOwners=new int[WingEdges.Panels];
+    readonly System.Collections.Generic.List<int> triangles=new System.Collections.Generic.List<int>(4096);
+    static bool Usable(MeshFilter f,Part owner)
+    {
+        if(!f || !f.gameObject.activeInHierarchy || f.GetComponentInParent<Part>()!=owner)return false;
+        var r=f.GetComponent<MeshRenderer>();
+        return r && r.enabled;
+    }
+    static bool Shell(string name)
+    {
+        return string.Equals(name,"section",System.StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(name,"frame",System.StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(name,"surface",System.StringComparison.OrdinalIgnoreCase);
+    }
+    static bool Edge(string name)
+    {
+        return name.StartsWith("edge_leading_type",System.StringComparison.OrdinalIgnoreCase) ||
+               name.StartsWith("edge_trailing_type",System.StringComparison.OrdinalIgnoreCase) ||
+               name.StartsWith("edge_type",System.StringComparison.OrdinalIgnoreCase);
+    }
+    bool Snapshot(Part p, int candidate,out Solid shape)
+    {
+        shape=new Solid();
+        wingFilters.Clear();
+        p.GetComponentsInChildren<MeshFilter>(false,wingFilters);
+        bool named=false;
+        foreach(var f in wingFilters)
+            if(Usable(f,p) && Shell(f.gameObject.name)){named=true; break;}
+        // B9 keeps alternate edge variants and helper renderers in the
+        // hierarchy. Use its active shell and edge set, never child parts.
+        if (!named) return false;
+        namedWing[candidate] = true;
+        if(Grid==null)Grid=new WingGrid();
+        Grid.Begin();
+        int pieces=0, budget=MaxVertices;
+        bool primary=false;
+        try
+        {
+            foreach(var f in wingFilters)
+            {
+                if(!Usable(f,p))continue;
+                string name=f.gameObject.name;
+                if(!Shell(name)&&!Edge(name))continue;
+                Mesh mesh=f.sharedMesh;
+                if(!mesh||mesh.vertexCount<3)continue;
+                if(!mesh.isReadable || mesh.vertexCount>budget || mesh.vertexCount>verticesLeft ||
+                   meshesLeft<=0 || Grid.Vertices+mesh.vertexCount>WingGrid.MaxVertices ||
+                   mesh.subMeshCount>32){Grid.Abort(); return false;}
+                int start=Grid.Vertices, before=Grid.Indices;
+                wingPoints.Clear();
+                mesh.GetVertices(wingPoints);
+                verticesLeft-=wingPoints.Count;
+                budget-=wingPoints.Count;
+                meshesLeft--;
+                Matrix4x4 mat=f.transform.localToWorldMatrix;
+                Vector3 delta=f.transform.position-origin;
+                for(int k=0;k<wingPoints.Count;k++)
+                {
+                    Vector3 pos=delta+mat.MultiplyVector(wingPoints[k]);
+                    Grid.Vertex(new V(Vector3.Dot(pos,across),Vector3.Dot(pos,up),Vector3.Dot(pos,wind)));
+                }
+                for(int sub=0;sub<mesh.subMeshCount;sub++)
+                {
+                    if(mesh.GetTopology(sub)!=MeshTopology.Triangles)continue;
+                    if(mesh.GetIndexCount(sub)>WingGrid.MaxIndices-Grid.Indices){Grid.Abort();return false;}
+                    triangles.Clear();
+                    mesh.GetTriangles(triangles,sub);
+                    for(int k=0;k+2<triangles.Count;k+=3)
+                        Grid.Triangle(start,triangles[k],triangles[k+1],triangles[k+2]);
+                }
+                if(Grid.Indices>before){pieces++;primary|=Shell(name);}
+            }
+            if(!primary){Grid.Abort();return false;}
+            if(!Grid.Finish(total,out shape))return false;
+            wingOwners[candidate]=total;
+            WingMeshes+=pieces;
+            return true;
+        }
+        catch
+        {
+            Grid.Abort();
+            throw;
+        }
     }
     int verticesLeft, meshesLeft;
     bool SamplePanel(WingEdges edges, Mesh m, Transform t)
@@ -74,14 +175,16 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
         }
         return wingPoints.Count >= 3;
     }
+    // A shielded or detached part can reorder every remaining panel.
+    // Preserve its neighbours' interpolation seeds across such scans.
+    readonly WingSlots slots = new WingSlots();
     bool warned;
     public void TraceWings(WingEdges edges)
     {
         if (WingMode == 0)
             return;
-        verticesLeft = 98304;
-        meshesLeft = 96;
-        for (int i = 0; i < WingCandidates && verticesLeft >= 3 && meshesLeft > 0; i++)
+        slots.Match(wingParts, WingCandidates);
+        for (int i = 0; i < WingCandidates; i++)
         {
             Part p = wingParts[i];
             if (p == null)
@@ -89,8 +192,15 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
             try
             {
                 edges.Begin();
+                if(wingOwners[i]>=0)
+                {
+                    Grid.Outline(wingOwners[i],edges);
+                    edges.Finish(slots.ids[i]);
+                    continue;
+                }
+                if(verticesLeft<3||meshesLeft<=0)continue;
                 wingFilters.Clear();
-                p.GetComponentsInChildren<MeshFilter>(false, wingFilters);
+                if (!namedWing[i]) p.GetComponentsInChildren<MeshFilter>(false, wingFilters);
                 bool found = false;
                 foreach (var f in wingFilters)
                 {
@@ -117,7 +227,7 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
                             WingColliders++;
                     }
                 }
-                edges.Finish(i);
+                edges.Finish(slots.ids[i]);
             }
             catch (System.Exception e)
             {
@@ -159,12 +269,18 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
             for (int i = 0; i < n && available > 0; i++)
             {
                 Solid s = shapes[i];
-                if (!s.Valid ||
+                if (!s.Valid || (Grid!=null && Grid.Has(i)) ||
                     s.c.z - s.HalfLength > front.z + System.Math.Max(2 * step, .08f * lengthOfHull))
                     continue;
                 Part part = owners[i];
                 if (part == null)
                     continue;
+                // Procedural meshes can deform without a new mesh ID.
+                // Avoid the static nose cache even on a budget fallback.
+                bool dynamic = false;
+                for (int j = 0; j < WingCandidates; j++)
+                    if (wingParts[j] == part) { dynamic = true; break; }
+                if (dynamic) continue;
                 if (filterOwners[i] != part)
                 {
                     filters[i] = part.FindModelComponents<MeshFilter>();
@@ -177,7 +293,7 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
                 {
                     if (available <= 0)
                         break;
-                    if (f == null || !f.gameObject.activeInHierarchy)
+                    if (f == null || !f.gameObject.activeInHierarchy || f.GetComponentInParent<Part>()!=part)
                         continue;
                     var r = f.GetComponent<MeshRenderer>();
                     if (r == null || !r.enabled)
@@ -252,6 +368,8 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
         System.Array.Clear(wingParts, 0, wingParts.Length);
         wingFilters.Clear();
         wingColliders.Clear();
+        slots.Clear();
+        if (Grid != null) Grid.Reset();
         WingCandidates = WingMeshes = WingColliders = 0;
         warned = false;
         System.Array.Clear(models, 0, models.Length);
@@ -278,6 +396,9 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
         }
         System.Array.Clear(wingParts, 0, WingCandidates);
         WingCandidates = WingMeshes = WingColliders = 0;
+        if(Grid!=null)Grid.Reset();
+        verticesLeft = 98304;
+        meshesLeft = 96;
         origin = anchor;
         across = rotation * Vector3.right;
         up = rotation * Vector3.up;
@@ -303,7 +424,8 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource
         for (int i = 0; i < colliders.Length; i++)
         {
             Collider c = colliders[i];
-            if (c == null || !c.enabled || c.isTrigger || !c.gameObject.activeInHierarchy)
+            if (c == null || !c.enabled || c.isTrigger || !c.gameObject.activeInHierarchy ||
+                c.GetComponentInParent<Part>()!=owners[index])
                 continue;
             if (count == MaxPerPart)
             {

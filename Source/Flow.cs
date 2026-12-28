@@ -1,4 +1,4 @@
-// Emberwake 0.15.0 | MIT. All units in the flow frame are metres.
+// Emberwake 0.15.3 | MIT. All units in the flow frame are metres.
 // +Z points downwind. This file has no Unity dependencies.
 using System;
 namespace Emberwake
@@ -1297,7 +1297,9 @@ internal sealed class Flow
         if (steep < 2)
             return;
         V leading = nose.p;
+        var provider = surface as IWingGrid;
         bool refine = surface != null && owner >= 0 && owner < MaxParts && traced[owner] &&
+                      (provider == null || provider.Grid == null || !provider.Grid.Has(owner)) &&
                       surface.Select(owner, shapes[owner], 24);
         if (refine)
         {
@@ -1420,6 +1422,8 @@ internal sealed class Flow
         Step = Math.Max(.005f, Math.Max(x1 - x0, y1 - y0) / N);
         float ox = (x1 + x0) * .5f - Step * ((N + 1) / 2), oy = (y1 + y0) * .5f - Step * ((N + 1) / 2);
         sections.Begin(N, ox, oy, Step, nose, Aft);
+        var provider=surface as IWingGrid;
+        WingGrid wingGrid=provider==null ? null : provider.Grid;
         for (int i = 0; i < depth.Length; i++)
             depth[i] = Miss;
         for (int k = 0; k < parts; k++)
@@ -1432,8 +1436,10 @@ internal sealed class Flow
                 r = Math.Min(N, 1 + (int)((s.c.x + w - ox) / Step));
             int t = Math.Max(1, (int)((s.c.y - h - oy) / Step)),
                 b = Math.Min(N, 1 + (int)((s.c.y + h - oy) / Step));
-            bool trace = HasSurface && surface.Select(k, s, (b - t + 1) * (r - l + 1));
-            int hits = 0;
+            int hits = wingGrid!=null && wingGrid.Has(k)
+                ? wingGrid.Raster(k,ox,oy,Step,Side,l,r,t,b,patch,rear) : -1;
+            bool trace = hits<0 && HasSurface && surface.Select(k, s, (b - t + 1) * (r - l + 1));
+            if(hits<0)hits=0;
             if (trace)
             {
                 // Test the full projected rectangle, including swept corners

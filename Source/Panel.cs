@@ -85,9 +85,37 @@ public sealed partial class EntryDisplay
         if (Btn(310, 564, 290, 40, "Back to controls", false, 14, true))
             manage = false;
     }
+    bool fineTune;
+    void Quick()
+    {
+        Fill(20,245,580,1,line);
+        Txt(20,256,350,26,"Reentry effects",text,bold);
+        gain=Slider(20,297,575,"Intensity",gain,.1f,4,"0.##'×'");
+        plasma=Slider(20,337,575,"Plasma",plasma,.1f,6,"0.##'×'");
+        float dial = Mathf.Sqrt((trail-.5f)/(Flow.MaxTrail-.5f));
+        Txt(20,377,112,24,"Trail length",muted);
+        float request=Rail(132,377,333,dial,0,1);
+        if(request!=dial) trail=.5f+request*request*(Flow.MaxTrail-.5f);
+        Txt(475,377,125,24,trail.ToString("0.#")+(flow.ResponseWeight>0?" × scale":" × hull"),text,bold);
+        Txt(20,417,112,24,"Wake starts",muted);
+        float trigger=Rail(132,417,333,wakeStart,400,2000);
+        if(trigger!=wakeStart) wakeStart=Mathf.RoundToInt(trigger/10)*10;
+        Txt(475,417,125,24,wakeStart.ToString("0")+" m/s",text,bold);
+        Txt(20,462,165,30,"Particle budget",muted);
+        for(int i=0;i<4;i++)
+            if(Btn(186+i*105,462,99,31,densities[i],quality==i)) quality=i;
+        Txt(20,503,578,23,submitted+" / "+Flow.Capacity(quality)+" particles in use",muted,tiny);
+        Fill(20,545,580,1,line);
+        Txt(20,552,580,28,"Fine tuning",text,bold);
+        if(Btn(20,589,144,38,"Wing geometry")) { tunePage=3; fineTune=true; }
+        if(Btn(172,589,133,38,"Bow optics")) { tunePage=6; fineTune=true; }
+        Txt(315,589,119,38,saveStatus,muted,tiny);
+        if(Btn(435,589,165,38,"Save now",false,20,true)) Flush(true);
+    }
     void Panel(int id)
     {
-        Header(620, 650, "Emberwake", "0.15.0    /    F7");
+        Header(620, 650, "Emberwake", "0.15.3   /   F7");
+        if (!manage && Btn(299,11,105,33,fineTune?"Quick view":"Fine tune",fineTune)) fineTune=!fineTune;
         if (Btn(415, 11, 147, 33, manage ? "Controls" : "My presets", manage, 20))
         {
             CloseEditor();
@@ -137,6 +165,7 @@ public sealed partial class EntryDisplay
         Switch(166, 197, 137, "Wake", ref wake);
         Switch(312, 197, 137, "Sparks", ref sparks);
         Switch(458, 197, 142, "Plasma", ref streaks);
+        if (!fineTune) { Quick(); return; }
         for (int i = 0; i < tuneModes.Length; i++)
             if (Tab(20, 238 + 43 * i, 158, 43, tuneModes[i], glyphs[i], i == tunePage))
                 tunePage = i;
@@ -222,11 +251,13 @@ public sealed partial class EntryDisplay
         {
             Dial(4, "Flare", ref flow.BowFlare, .25f, 2.5f, "x");
             Dial(5, "Drift", ref flow.BowDrift, 0, 1);
-            Info(451, !glow ? "Enable Glow for the bow"
+            if(Btn(200,449,168,30,bowAfterAlpha?"After transparency":"Final frame",bowAfterAlpha))
+                bowAfterAlpha=!bowAfterAlpha;
+            Txt(378,449,220,30,!glow ? "Enable Glow for the bow"
                       : submitted == 0 || flow.BowCount == 0
                           ? "Bow inactive"
-                          : "Front offset   " + flow.BowDistance.ToString("F2") + " m   /   " +
-                                flow.BowCount + " particles");
+                          : "Offset " + flow.BowDistance.ToString("F2") + " m   /   " +
+                                flow.BowCount + " particles",muted,tiny);
         }
         else if (tunePage == 4)
         {
@@ -308,7 +339,7 @@ public sealed partial class EntryDisplay
                                      Mathf.RoundToInt(flow.ResponseWeight * 100) + "%",
                 muted);
         }
-        else
+        else if (!BowControl())
         {
             if (Btn(200, 495, 177, 32, "Test correction", false, 16, false, preview))
                 flow.motion.TestTurn();

@@ -13,10 +13,10 @@ public abstract class EmberPanel : MonoBehaviour
     {
         return new Color((value >> 16 & 255) / 255f, (value >> 8 & 255) / 255f, (value & 255) / 255f, 1);
     }
-    protected static readonly Color bg = Hex(0x0e151f), rail = Hex(0x141e2b), raised = Hex(0x202e3f),
-                                    line = Hex(0x2e3d4d), text = Hex(0xeff5fb), muted = Hex(0xa6bacd),
-                                    accent = Hex(0x86e1d0), activeFill = Hex(0x193d40), ink = Hex(0x0b2629),
-                                    warm = Hex(0xffb779), hover = Hex(0x293f53);
+    protected static readonly Color bg = Hex(0x111110), rail = Hex(0x1b1b19), raised = Hex(0x292926),
+                                    line = Hex(0x484642), text = Hex(0xfaf8f4), muted = Hex(0xbdbbb5),
+                                    accent = Hex(0xff8045), activeFill = Hex(0x40251a), ink = Hex(0x20140d),
+                                    warm = Hex(0xffc384), hover = Hex(0x393834);
 
     protected float scale = 1;
     protected GUIStyle normal, tiny, bold, title, center, field;
@@ -79,6 +79,30 @@ public abstract class EmberPanel : MonoBehaviour
         tex.Apply(false, true);
         return tex;
     }
+    Texture2D mission;
+    void LoadMission()
+    {
+#if TATARA_BADGE
+        Texture2D tex=null;
+        try
+        {
+            using(var stream=typeof(EmberPanel).Assembly.GetManifestResourceStream("Tatara.Mission.png"))
+            {
+                if(stream==null) return;
+                using(var reader=new System.IO.BinaryReader(stream))
+                {
+                    tex=new Texture2D(2,2,TextureFormat.RGBA32,false);
+                    if(!ImageConversion.LoadImage(tex,reader.ReadBytes((int)stream.Length),true)) return;
+                    tex.wrapMode=TextureWrapMode.Clamp;
+                    tex.filterMode=FilterMode.Bilinear;
+                    mission=tex;
+                }
+            }
+        }
+        catch(System.Exception e) { Debug.LogWarning("[Tatara Works] Mission art unavailable: "+e.Message); }
+        finally { if(tex!=null && mission==null) UnityEngine.Object.Destroy(tex); }
+#endif
+    }
     protected void FreeIcons()
     {
         if (icons != null)
@@ -86,6 +110,8 @@ public abstract class EmberPanel : MonoBehaviour
                 if (icon != null)
                     UnityEngine.Object.Destroy(icon);
         icons = null;
+        if (mission != null) UnityEngine.Object.Destroy(mission);
+        mission=null;
     }
     protected static GUIStyle Style(int size, bool heavy = false, bool middle = false)
     {
@@ -105,7 +131,8 @@ public abstract class EmberPanel : MonoBehaviour
         normal = Style(14);
         tiny = Style(12);
         bold = Style(14, true);
-        title = Style(19, true);
+        title = Style(17, true);
+        LoadMission();
         center = Style(13, true, true);
         field = new GUIStyle(GUI.skin.textField);
         field.fontSize = 14;
@@ -185,6 +212,59 @@ public abstract class EmberPanel : MonoBehaviour
         Txt(x + w - 54, y, 54, 24, v.ToString(format), text, bold);
         return Rail(x + 112, y, w - 178, v, lo, hi);
     }
+    // Each mod owns one preferred screen anchor across its panels and scenes.
+    // A wider panel can slide into view without rewriting the user's anchor.
+    static bool placedByUser;
+    static float anchorX, anchorY;
+    // Title capture stays local to the active IMGUI window. Screen-pixel deltas
+    // keep the grab stable as the window moves, including scaled layouts.
+    int titleOwner;
+    float downX, downY, fromX, fromY, roomX, roomY;
+    void MoveTitle(Rect area)
+    {
+        var e = Event.current;
+        int id = GUIUtility.GetControlID(0x45574447, FocusType.Passive);
+        if (titleOwner != 0 && GUIUtility.hotControl != titleOwner)
+            titleOwner = 0;
+        if (e.type == EventType.MouseDown && e.button == 0)
+        {
+            if (titleOwner != 0)
+            {
+                GUIUtility.hotControl = 0;
+                titleOwner = 0;
+            }
+            if (!GUI.enabled || GUIUtility.hotControl != 0 || !area.Contains(e.mousePosition))
+                return;
+            var p = Input.mousePosition;
+            downX = p.x;
+            downY = p.y;
+            fromX = Mathf.Clamp(anchorX, 0, roomX);
+            fromY = Mathf.Clamp(anchorY, 0, roomY);
+            GUIUtility.hotControl = titleOwner = id;
+            e.Use();
+            return;
+        }
+        if (titleOwner == 0)
+            return;
+        bool up = e.type == EventType.MouseUp && e.button == 0;
+        bool drag = e.type == EventType.MouseDrag && e.button == 0;
+        bool repaint = e.type == EventType.Repaint;
+        if (drag || up || (repaint && Input.GetMouseButton(0)))
+        {
+            var p = Input.mousePosition;
+            if (p.x != downX || anchorX <= roomX)
+                anchorX = Mathf.Clamp(fromX + (p.x - downX), 0, roomX);
+            if (p.y != downY || anchorY <= roomY)
+                anchorY = Mathf.Clamp(fromY + (downY - p.y), 0, roomY);
+            if (up || drag)
+                e.Use();
+        }
+        if (up || (repaint && !Input.GetMouseButton(0)))
+        {
+            GUIUtility.hotControl = 0;
+            titleOwner = 0;
+        }
+    }
     protected void Window(ref Rect box, GUI.WindowFunction panel)
     {
         Matrix4x4 oldMatrix = GUI.matrix;
@@ -197,10 +277,24 @@ public abstract class EmberPanel : MonoBehaviour
 
             scale = Mathf.Min(1, Mathf.Min((Screen.width - 4) / box.width, (Screen.height - 4) / box.height));
             scale = Mathf.Max(.1f, scale);
-            box.x = Mathf.Clamp(box.x, 0, Mathf.Max(0, Screen.width / scale - box.width));
-            box.y = Mathf.Clamp(box.y, 0, Mathf.Max(0, Screen.height / scale - box.height));
+            if (Screen.width < 5 || Screen.height < 5)
+                return;
+            if (!placedByUser)
+            {
+                anchorX = box.x * scale;
+                anchorY = box.y * scale;
+                placedByUser = true;
+            }
+            float edgeX = Mathf.Max(0, Screen.width - box.width * scale);
+            float edgeY = Mathf.Max(0, Screen.height - box.height * scale);
+            box.x = Mathf.Clamp(anchorX, 0, edgeX) / scale;
+            box.y = Mathf.Clamp(anchorY, 0, edgeY) / scale;
+            roomX = edgeX;
+            roomY = edgeY;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1)) * oldMatrix;
-            box = GUI.Window(GetInstanceID(), box, panel, "", GUIStyle.none);
+            GUI.Window(GetInstanceID(), box, panel, "", GUIStyle.none);
+            box.x = Mathf.Clamp(anchorX, 0, edgeX) / scale;
+            box.y = Mathf.Clamp(anchorY, 0, edgeY) / scale;
         }
         finally
         {
@@ -216,10 +310,13 @@ public abstract class EmberPanel : MonoBehaviour
         Fill(0, 0, width, height, line);
         Fill(1, 1, width - 2, height - 2, bg);
         Fill(1, 1, width - 2, 54, rail);
-        Icon(0, 18, 15, 25, warm);
-        Txt(52, 12, 150, 30, brand, text, title);
-        Txt(202, 14, width - 415, 28, detail, muted, tiny);
-        GUI.DragWindow(new Rect(0, 0, width - 212, 52));
+        if (mission != null) Paint(new Rect(10,5,44,44),Color.white,mission);
+        else Icon(0,18,15,25,accent);
+        Txt(63,5,122,18,"TATARA WORKS",accent,tiny);
+        Txt(62,20,126,26,brand,text,title);
+        Txt(196,14,width-413,28,detail,muted,tiny);
+        Fill(1,54,width-2,1,line);
+        MoveTitle(new Rect(0, 0, 294, 52));
     }
     protected bool Tab(int x, int y, int w, int h, string label, int icon, bool on)
     {

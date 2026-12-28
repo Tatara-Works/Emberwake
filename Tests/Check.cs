@@ -1293,6 +1293,42 @@ class Check
         Pass("maximum settings during 140 moving poses on all tiers");
     }
     static int FirstBow(Flow f) { return f.Count - f.PlasmaCount - f.HullCount - f.WingCount - f.BowCount; }
+    static void LensTests()
+    {
+        var f=new Flow { ProjectedAxis=Y, BowGain=1 };
+        var ship=new Pitched();
+        var lens=new BowTrace();
+        Require(!lens.Trace(f,new V(80,0,0)),"no bow");
+        float min=10000, max=-10000;
+        for(int a=0;a<=360;a+=5)
+        {
+            ship.Pose(f,a,false);
+            f.AdvanceLoad(1f/60,ship.Nose,0,true,.84f);
+            for(int quality=0;quality<4;quality++){
+                AdaptiveFrame(f,quality);
+                Require(f.BowCount>2,"bow samples "+a+"/"+quality);
+                V pivot=f.dots[FirstBow(f)].p;
+                Require(!lens.Trace(f,pivot+new V(0,0,80)) && !lens.Trace(f,pivot-new V(0,0,80)),"end on fade");
+                int count=f.Count;
+                Require(lens.Trace(f,pivot+new V(80,0,0)) && lens.strength>0,"side trace "+a+"/"+quality);
+                float side=lens.strength;
+                float front=float.MaxValue;
+                foreach(V v in lens.center)
+                {
+                    Require(Math.Abs(v.x-pivot.x)<.001f && Math.Abs(v.z)<100 && Math.Abs(v.y)<100,"finite and in plane");
+                    front=Math.Min(front,v.z);
+                }
+                Require(front+lens.half < pivot.z,"upstream band");
+                min=Math.Min(min,front); max=Math.Max(max,front);
+                Require(lens.Trace(f,pivot+new V(40,0,70)) && lens.strength<side && count==f.Count,"angle falloff and read-only");
+            }
+        }
+        Require(max-min>1,"pitch response");
+        f.BowGain=0;
+        AdaptiveFrame(f);
+        Require(!lens.Trace(f,new V(80,0,0)) && lens.strength==0,"clear old band");
+        Pass("bow lens tracks 73 pitch angles at four quality tiers, sits upstream, fades end-on and clears with bow");
+    }
     static void BowTests()
     {
         var f = new Flow { ProjectedAxis = Y };
@@ -1599,8 +1635,90 @@ class Check
         }
         Pass("swept delta needs zero correction throughout a 181-angle sweep");
     }
+    sealed class B9Surface : ISurface, IWingGrid
+    {
+        public WingGrid Grid { get; private set; }
+        public B9Surface() { Grid = new WingGrid(); }
+        public float Rear { get { return 10; } }
+        public bool Select(int i, Solid s, int cells) { throw new Exception("mixed wing and collider"); }
+        public float Front(float x, float y) { throw new Exception("unwanted collider ray"); }
+    }
+    static void B9Wing()
+    {
+        var slots = new WingSlots();
+        object l = new object(), r = new object();
+        slots.Match(new[] { l, r }, 2);
+        int left = slots.ids[0], right = slots.ids[1];
+        slots.Match(new[] { new object(), r }, 2);
+        Require(slots.ids[0] != left && slots.ids[1] == right, "replaced panel reused wing");
+        slots.Match(new[] { r }, 1);
+        Require(slots.ids[0] == right, "part ordering shifted wing");
+        Pass("wing blending stays on the same part as other panels detach or become shielded");
+        var surface = new B9Surface();
+        WingGrid g = surface.Grid;
+        g.Reset();
+        g.Begin();
+        // Two wind-facing depths of a swept section, plus an adjacent edge mesh.
+        foreach (float z in new[] { -1f, 2f })
+        {
+            int start = g.Vertices;
+            g.Vertex(new V(0, 0, z));
+            g.Vertex(new V(4, 0, z));
+            g.Vertex(new V(0, 4, z));
+            g.Vertex(new V(61, -8, -20));
+            g.Triangle(start, 0, 1, 2);
+            g.Triangle(start, 3, 3, 2);
+            g.Triangle(start, -1, 2, 3);
+        }
+        int edge = g.Vertices;
+        g.Vertex(new V(0, 0, -1));
+        g.Vertex(new V(0, 4, -1));
+        g.Vertex(new V(-1, 0, -2));
+        g.Triangle(edge, 0, 1, 2);
+        Solid bounds;
+        Require(g.Finish(0, out bounds) && g.Has(0) && !g.Has(1), "wing ownership");
+        Require(Close(bounds.Width, 2.5f) && Close(bounds.c.x, 1.5f) && Close(bounds.c.z, 0),
+                "wrong visual bounds");
+        var edges = new WingEdges { Step = .25f };
+        edges.Begin();
+        g.Outline(0, edges);
+        Require(edges.Finish(0), "wing edge");
+        for (int i = 0; i < edges.Count; i++)
+            Require(edges.sites[i].p.Within(6), "unreferenced helper polluted outline");
+        Pass("wing outline and bounds include active edge pieces and exclude unused vertices");
+        float[] front = new float[36], back = new float[36];
+        Require(g.Raster(0, -1, 0, 1, 6, 0, 5, 0, 4, front, back) == 16 &&
+                Close(front[8], -1) && Close(back[8], 2) && Close(front[0], -2) && front[28] == Flow.Miss,
+                "triangle coverage");
+        var flow = new Flow();
+        flow.shapes[0] = bounds;
+        flow.Scan(1, surface);
+        Require(flow.TracedParts == 1 && flow.EstimatedParts == 0 && flow.SkinCount > 0, "grid trace");
+        Pass("swept wing uses visible front and rear with empty corners and no competing collider");
+        g.Reset();
+        Require(!g.Has(0), "stale span");
+        g.Begin();
+        g.Vertex(new V(0, 0, 3));
+        g.Vertex(new V(-4, 0, 3));
+        g.Vertex(new V(0, 4, 5));
+        g.Triangle(0, 0, 1, 2);
+        Require(g.Finish(1, out bounds) && g.Has(1) && !g.Has(0), "change owner");
+        Require(g.Raster(1, -4, 0, 1, 6, 0, 5, 0, 4, front, back) == 15 &&
+                Close(front[9], 3.5f) && front[5] == Flow.Miss, "mirror and deflect");
+        Pass("mesh edits, mirrored winding and owner changes replace the previous scan");
+        g.Reset();
+        g.Begin();
+        g.Vertex(new V(0, 0, 0));
+        g.Vertex(new V(4, 0, 0));
+        g.Vertex(new V(0, 4, 0));
+        for (int i = 0; i < 8000; i++) g.Triangle(0, 0, 1, 2);
+        Require(g.Finish(0, out bounds) &&
+                g.Raster(0, 0, 0, 1, 6, 0, 4, 0, 4, front, back) == -1, "partial coverage on cap");
+        Pass("excessive overlapping wing triangles request a whole-part fallback");
+    }
     static void Main(string[] args)
     {
+        B9Wing();
         Require(Heat.Level(0, 1, 0) == 0 && Heat.Level(2400, 0, 8) == 0 && Heat.Level(1000, 1, 1.95) == 0,
                 "low heat");
         Pass("pad, vacuum and low Mach suppress live entry");
@@ -1730,6 +1848,7 @@ class Check
         EntryTests();
         AdaptiveTests();
         TailTests();
+        LensTests();
         BowTests();
         BulbTests();
         SectionTests();

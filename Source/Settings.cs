@@ -1,4 +1,4 @@
-// Emberwake 0.15.0 | MIT | Local preferences independent of Unity and game saves.
+// Emberwake 0.15.3 | MIT | Local preferences independent of Unity and game saves.
 using System;
 using System.Collections.Generic;
 using System.Globalization;

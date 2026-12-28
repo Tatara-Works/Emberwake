@@ -6,8 +6,8 @@ trap 'rm -f "$build_dir/Panel.exe" "$build_dir/Check.exe" "$build_dir/SettingsCh
 "${MCS:-mcs}" -warnaserror -optimize+ -out:"$build_dir/SettingsCheck.exe" Source/Settings.cs Tests/SettingsCheck.cs
 mono "$build_dir/SettingsCheck.exe" write "$build_dir"
 mono "$build_dir/SettingsCheck.exe" read "$build_dir"
-"${MCS:-mcs}" -warnaserror -optimize+ -out:"$build_dir/Check.exe" Source/Flow.cs Source/Guidance.cs Tests/Check.cs
+"${MCS:-mcs}" -warnaserror -optimize+ -out:"$build_dir/Check.exe" Source/Flow.cs Source/Guidance.cs Source/BowTrace.cs Tests/Check.cs
 mono "$build_dir/Check.exe"
 
-"${MCS:-mcs}" -warnaserror -define:EMBERWAKE -optimize+ -out:"$build_dir/Panel.exe" Source/EmberPanel.cs Source/Panel.cs Source/Settings.cs Source/Flow.cs Source/Guidance.cs Tests/PanelChecks.cs
+"${MCS:-mcs}" -warnaserror -define:EMBERWAKE -optimize+ -out:"$build_dir/Panel.exe" Source/EmberPanel.cs Source/Panel.cs Source/Settings.cs Source/Flow.cs Source/Guidance.cs Source/OpticsPanel.cs Tests/PanelChecks.cs
 mono "$build_dir/Panel.exe"

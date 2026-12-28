@@ -1,5 +1,15 @@
 # Emberwake changelog
 
+## Emberwake 0.15.3 — Leading Edge
+
+- Improved how the reentry glow follows B9 Procedural Wings. On supported wings, the glow now tracks the visible leading edge more closely as the wing geometry changes.
+- Redesigned the F7 panel with the Emberwake mission badge. Quick view puts intensity, plasma, trail length, wake start speed and particle budget together. Fine tune and My presets are still available.
+- Added experimental bow refraction. From a side view, look for the background bending along the glowing bow.
+
+**Known limitation** — Refraction may be faint or missing on some graphics setups. A strip of terrain can also appear through clouds near the horizon. Set F7 → Bow optics → Refraction to Off to keep the plasma, glow and sparks without distortion.
+
+**Upgrading** — Quit KSP, replace the DLL and bundled documentation, and keep your PluginData folder. No other mods are required.
+
 ## 0.15.0
 
 **Light → Wake starts** now applies at every flight angle. The default is 680 m/s. The range is 400 to 2,000 m/s in 10 m/s steps. Preview heat stays independent. Existing early ascent preferences migrate on load.

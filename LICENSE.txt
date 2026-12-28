@@ -19,3 +19,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Mission badge
+
+The MIT license above applies to the code and documentation. The embedded
+Emberwake mission badge (Mission.png) is separate artwork.
+Copyright (c) 2026 Tatara Works. All rights reserved except as stated here.
+
+Permission is granted to include and redistribute the unmodified badge as
+part of Emberwake source and plugin packages and to display it in gameplay,
+screenshots and videos. This permission does not extend to standalone use
+or merchandise. The artwork terms do not limit the MIT rights in the code.
