@@ -1,4 +1,4 @@
-// Emberwake 0.15.3 | MIT. Wind-space sections reused by all streaks.
+// Emberwake 0.16.0 | MIT. Wind-space sections reused by all streaks.
 using System;
 namespace Emberwake
 {
@@ -6,6 +6,19 @@ internal sealed class Sections
 {
     const int Intervals = 64, Stride = Intervals + 1, MaxGrid = 37;
     readonly float[] support = new float[4 * MaxGrid * Stride];
+    // Thermal ownership follows the part which actually supplied this edge.
+    // Read only while building hull sites, before Finish extrapolates the guide.
+    readonly short[] sources = new short[4 * MaxGrid * Stride];
+    public int Owner(int band, int edge, int column)
+    {
+        return sources[(edge * MaxGrid + column) * Stride + band];
+    }
+    void Offer(int cell, float depth, int owner)
+    {
+        if (depth <= support[cell]) return;
+        support[cell] = depth;
+        sources[cell] = (short)owner;
+    }
     float nose, increment, step, ox, oy, aft;
     int grid;
     readonly float[] start = new float[4 * MaxGrid * Stride], goal = new float[4 * MaxGrid * Stride];
@@ -52,7 +65,7 @@ internal sealed class Sections
     }
     // Four outward directions. For each column record how far the craft
     // extends in either direction. Occupied spaces can overlap at part seams.
-    public void Span(int i, int j, float first, float last)
+    public void Span(int i, int j, float first, float last, int owner = -1)
     {
         int from = Math.Max(0, (int)Math.Floor((first - nose) / increment));
         int to = Math.Min(Intervals, (int)Math.Ceiling((Math.Max(first, last) - nose) / increment));
@@ -61,10 +74,10 @@ internal sealed class Sections
         int offset = MaxGrid * Stride;
         for (int k = from; k <= to; k++)
         {
-            support[a + k] = Math.Max(support[a + k], x);
-            support[a + k + offset] = Math.Max(support[a + k + offset], -x);
-            support[b + k] = Math.Max(support[b + k], y);
-            support[b + k + offset] = Math.Max(support[b + k + offset], -y);
+            Offer(a + k, x, owner);
+            Offer(a + k + offset, -x, owner);
+            Offer(b + k, y, owner);
+            Offer(b + k + offset, -y, owner);
         }
     }
     public bool Edge(int band, int direction, int column, out V point)
@@ -312,7 +325,8 @@ internal sealed class WingEdges
         }
         return d;
     }
-    public void Begin() { n = 0; }
+    public int Owner = -1;
+    public void Begin() { n = 0; Owner = -1; }
     public void Point(V v)
     {
         if (n < vertices.Length && v.Within(220))
@@ -411,7 +425,7 @@ internal sealed class WingEdges
             float light = .46f + .54f * facing;
             if (normal.Dot(p - new V(0, 0, p.z)) < -.08f * Step)
                 light *= .24f + .76f * facing;
-            Site s = new Site(p, normal, panel * Samples + i);
+            Site s = new Site(p, normal, panel * Samples + i, Owner);
             s.light = light;
             s.width = spacing;
             sites[Count++] = s;
@@ -480,12 +494,16 @@ internal sealed class WingGrid
     readonly Range[] span = new Range[Flow.MaxParts];
     V low,high;
     int v0,i0,tests;
+    const int TestBudget = 180000;
+    internal int SampleTests { get { return tests; } }
+    internal int RetriedPanels { get; private set; }
+    internal int RecoveredPanels { get; private set; }
     public int Vertices { get; private set; }
     public int Indices { get; private set; }
     public void Reset()
     {
         Array.Clear(span,0,span.Length);
-        Vertices=Indices=tests=0;
+        Vertices=Indices=tests=RetriedPanels=RecoveredPanels=0;
     }
     public void Begin()
     {
@@ -535,6 +553,7 @@ internal sealed class WingGrid
     public void Outline(int index,WingEdges edges)
     {
         Range range=span[index];
+        edges.Owner=index;
         for(int i=range.v0;i<range.v1;i++)
             if(referenced[i])edges.Point(points[i]);
     }
@@ -545,12 +564,33 @@ internal sealed class WingGrid
                       int bottom,int top,float[] front,float[] rear)
     {
         Range range=span[index];
-        if(range.i1==0 || tests>=180000)return -1;
-        int hits=0;
+        if(range.i1==0 || tests>=TestBudget)return -1;
         for(int j=bottom;j<=top;j++)for(int i=left;i<=right;i++)
         {
             front[j*stride+i]=Flow.Miss;rear[j*stride+i]=-Flow.Miss;
         }
+        // 09A: keep a complete centre pass unchanged. A thin panel may fall
+        // between adjacent rays. Only in that case, test four points within
+        // each cell and accumulate front and rear directly in the same arrays.
+        int hits=RasterAt(range,ox,oy,step,stride,left,right,bottom,top,front,rear);
+        if(hits!=0)return hits;
+        RetriedPanels++;
+        float offset=.25f*step;
+        for(int j=-1;j<=1;j+=2)for(int i=-1;i<=1;i+=2)
+        {
+            int added=RasterAt(range,ox+i*offset,oy+j*offset,step,stride,left,right,
+                               bottom,top,front,rear);
+            if(added<0)return -1; // Caller discards the entire partial panel.
+            hits+=added; // Only counts cells first touched in this pass.
+        }
+        if(hits>0)RecoveredPanels++;
+        // A completely edge-on mesh may genuinely have no area in projection.
+        return hits;
+    }
+    int RasterAt(Range range,float ox,float oy,float step,int stride,int left,int right,
+                 int bottom,int top,float[] front,float[] rear)
+    {
+        int hits=0;
         float inv=1/step;
         for(int k=range.i0;k<range.i1;k+=3)
         {
@@ -564,8 +604,9 @@ internal sealed class WingGrid
             int y0=Math.Max(bottom,(int)Math.Ceiling((Math.Min(a.y,Math.Min(b.y,c.y))-oy)*inv-.0001f));
             int y1=Math.Min(top,(int)Math.Floor((Math.Max(a.y,Math.Max(b.y,c.y))-oy)*inv+.0001f));
             if(x1<x0||y1<y0)continue;
-            tests+=(x1-x0+1)*(y1-y0+1);
-            if(tests>180000)return -1;
+            int cost=(x1-x0+1)*(y1-y0+1);
+            if(cost>TestBudget-tests) { tests=TestBudget; return -1; }
+            tests+=cost;
             for(int j=y0;j<=y1;j++)for(int i=x0;i<=x1;i++)
             {
                 float x=ox+i*step-a.x,y=oy+j*step-a.y;
@@ -578,7 +619,7 @@ internal sealed class WingGrid
                 rear[h]=Math.Max(rear[h],z);
             }
         }
-        return hits>0?hits:-1;
+        return hits;
     }
 }
 }

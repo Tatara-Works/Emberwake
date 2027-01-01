@@ -261,11 +261,10 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     readonly Surface surface = new Surface();
     readonly Vessel active = new Vessel();
-    readonly Flow flow = new Flow();
+    readonly Flow flow = new Flow { TestWake09H = true };
     readonly Airflow airFlow = new Airflow();
     readonly Settings settings = new Settings("standin");
     static readonly string[] previewModes = { "Auto", "Nose first", "Tail first" };
-    static readonly string[] tuneModes = { "Light", "Move", "Fill", "Skin", "Flow", "Tail", "Bow" };
     static readonly string[] densities = { "Light", "High", "Ultra", "Max" };
     string saveStatus = "Saved", draft = "", status = "Preview   /   Nose first", shaderName = "Additive";
     const string EditorLock = "name";
@@ -281,13 +280,17 @@ public sealed partial class EntryDisplay : EmberPanel
         InputLockManager.locked = false;
     }
     void Flush(bool force = false) {}
-    void Bind(Profile p, bool restore, bool local) { p.Bind("Gain", ref gain, 0, 4, restore); }
+    void Bind(Profile p, bool restore, bool local)
+    {
+        p.Bind("Intensity", ref gain, 0, 4, restore);
+        BindLayers(p, restore);
+    }
     void DisposeFx() {}
     void ApplyLook(Flow.Look look)
     {
-        flow.Apply(look, out gain, out stretch, out plasma, out trail, out quality, out previewLevel);
+        SelectLook(look);
     }
-    void SetPreview(bool yes) { preview = yes; }
+    void SetPreview(bool yes) { RestoreFlightControls(); preview = yes; demoSlip=0; demoPitch=0; if (yes) off=false; }
     void Snapshot() {}
     Rect rect = new Rect(24, 60, 620, 650);
     void OnGUI() { Window(ref rect, Panel); }
@@ -304,6 +307,138 @@ public sealed partial class EntryDisplay : EmberPanel
         OnGUI();
         Test(GUI.hit.x < 0);
     }
+    void DragLight(int row, int x)
+    {
+        Event.current.mousePosition = new Vector2(x, 255 + 35 * row);
+        Event.current.type = EventType.MouseDown;
+        OnGUI();
+        Event.current.type = EventType.MouseUp;
+        OnGUI();
+        Event.current.type = EventType.Repaint;
+    }
+    void CheckLayers()
+    {
+        // Keep pitch and slip fixed while changing the base preset.
+        Click(257, 169);
+        Test(flow.Realism && flow.Use09H && demoSlip == -5 && demoPitch == 35);
+        Click(340, 25);
+        Click(78, 521);
+        Test(fineTune && tunePage == 7);
+        DragLight(1, 322);
+        DragLight(2, 462);
+        DragLight(3, 357);
+        Test(flow.SkirtLight == 0 && flow.InteriorLight == 2 && flow.NearLight == .5f);
+        Click(455, 22);
+        Click(364, 239);
+        draft = "Lab";
+        Click(137, 289);
+        Test(settings.Looks[1].Name == "Lab" && !InputLockManager.locked);
+        Click(450, 25);
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".ini");
+        try
+        {
+            var persisted = new Settings(path);
+            Bind(persisted.Current, false, true);
+            Test(persisted.Save());
+            var loaded = new Settings(path);
+            Test(loaded.Load() == "Saved");
+            Click(60, 169);
+            Test(!flow.Realism);
+            Bind(loaded.Current, true, true);
+            Test(flow.Realism && styles[baseLook] == Flow.Look.Realism);
+            Test(flow.SkirtLight == 0 && flow.InteriorLight == 2 && flow.NearLight == .5f);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".tmp");
+        }
+        for (int i = 0; i < styles.Length; i++)
+        {
+            Click(60 + 97 * i, 169);
+            Test(styles[baseLook] == styles[i] && flow.Realism == (styles[i] == Flow.Look.Realism));
+            if (!flow.Realism)
+                Test(flow.SkirtLight == 1 && flow.InteriorLight == 1 && flow.NearLight == 1);
+        }
+        Click(455, 22);
+        Click(521, 255);
+        Test(!manage && flow.Realism && styles[baseLook] == Flow.Look.Realism);
+        Test(flow.SkirtLight == 0 && flow.InteriorLight == 2 && flow.NearLight == .5f);
+        bool highlighted = false;
+        GUI.labelDraw = (r, label, style) => {
+            if (label == "Realism" && GUI.color.g == accent.g) highlighted = true;
+        };
+        OnGUI();
+        GUI.labelDraw = null;
+        Test(highlighted && preview && demoPitch == 35 && demoSlip == -5 && flow.Use09H);
+        Click(340, 25);
+        Test(!fineTune && flow.Use09H);
+    }
+    // Check placement and disabled states through the same widgets as the real panel.
+    void NoClick(int x, int y)
+    {
+        GUI.hit = new Vector2(x, y);
+        OnGUI();
+        Test(GUI.hit.x == x);
+        GUI.hit = new Vector2(-1, -1);
+    }
+    void Shows(string expected)
+    {
+        bool found=false;
+        GUI.labelDraw=(r,label,style)=>{
+            if (r.x<0 || r.y<0 || r.x+r.width>620 || r.y+r.height>650)
+                throw new Exception("Label outside window " + label);
+            if (label!=null && label.Contains(expected)) found=true;
+        };
+        OnGUI();
+        GUI.labelDraw=null;
+        if(!found) throw new Exception("Missing label " + expected);
+        Test(found);
+    }
+    void TestRelease()
+    {
+        Shows("0.16.0");
+        Shows("Simulated skin 1958 K");
+        Shows("Layers");
+        Test(flow.Use09H && flow.LightPass == Flow.Pass.Soft);
+        Click(342,606);
+        Test(fineTune && tunePage==7);
+        Shows("Test skin");
+        DragLight(6,462);
+        Test(flow.PreviewKelvin==2800);
+        Click(340,25);
+        Shows("Simulated skin 2800 K");
+        Click(485,86);
+        Test(!preview && demoSlip==0 && demoPitch==0 && flow.PreviewKelvin==1958);
+        Shows("Live KSP skin");
+        Click(211,475);
+        Test(flow.Use09H && quality==0 && baseLook==2);
+        Click(435,475);
+        Test(flow.Use09H && quality==2 && baseLook==2);
+        Click(255,169);
+        Test(flow.Use09H && quality==2 && trail==9);
+        // Legacy profiles have all the numbers but no BaseLook in any slot.
+        // Loading them after Realism must not leave thermal mode or layer gains on.
+        Profile old = new Profile { Name = "Flight 0.15" };
+        old.Values["Intensity"] = 1.125f;
+        Bind(old,true,true);
+        Test(!flow.Realism && ActiveLook=="Custom" && gain==1.125f);
+        Test(flow.SkirtLight==1 && flow.InteriorLight==1 && flow.NearLight==1);
+        Shows("Custom");
+        Profile converted = new Profile();
+        Bind(converted,false,true);
+        Click(255,169);
+        Test(flow.Use09H && ActiveLook=="Realism");
+        Bind(converted,true,true);
+        Test(!flow.Realism && ActiveLook=="Custom" && gain==1.125f);
+        settings.Looks[2]=old;
+        Click(255,169);
+        Click(450,22);
+        Click(521,310);
+        Test(!manage && ActiveLook=="Custom" && !flow.Realism && gain==1.125f);
+        Click(255,169);
+        Test(flow.Use09H && ActiveLook=="Realism");
+    }
     void Run()
     {
         OnGUI();
@@ -316,6 +451,9 @@ public sealed partial class EntryDisplay : EmberPanel
         Test(fineTune && tunePage==6);
         Click(55,253);
         Test(tunePage==0);
+        wakeStart=1115.625f;
+        OnGUI();
+        Test(wakeStart==1115.625f);
         Event.current.mousePosition = new Vector2(322, 509);
         Event.current.type = EventType.MouseDown;
         OnGUI();
@@ -333,7 +471,7 @@ public sealed partial class EntryDisplay : EmberPanel
         Test(airFlow.Mode == PreviewMode.Nose);
         for (int i = 0; i < 7; i++)
         {
-            Click(75, 254 + i * 43);
+            Click(75, 254 + i * 38);
             OnGUI();
             Test(tunePage == i);
         }
@@ -358,7 +496,7 @@ public sealed partial class EntryDisplay : EmberPanel
         Test(refraction==24 && flipBow && bowAfterAlpha);
         BindBow(new Profile(),true);
         Test(refraction==24 && flipBow && bowAfterAlpha);
-        Click(65, 430);
+        Click(65, 412);
         Click(401, 350);
         Test(demoPitch == 35);
         Click(64, 334);
@@ -381,9 +519,16 @@ public sealed partial class EntryDisplay : EmberPanel
         Click(134, 620);
         Test(shaderIndex == 1 && !failed);
         Click(167, 123);
-        Click(73, 425);
+        Click(73, 412);
         Click(495, 354);
         Test(demoPitch == 75);
+        Click(390,350);
+        Test(demoPitch==35);
+        DragLight(6,322);
+        Test(demoSlip==-5);
+        if (fineTune) Click(338,24);
+        CheckLayers();
+        TestRelease();
         Test(panel);
         Click(583, 28);
         Test(!panel);

@@ -1,5 +1,15 @@
 # Emberwake changelog
 
+## 0.16.0 — Realism
+
+- Choose Realism in F7 for temperature-responsive surface glow, a softer luminous arc and a shorter, fading atmospheric wake. The effect is visual only.
+- Realism uses the projected wing axis to balance the wake while keeping the response to sideslip. Procedural wings get a second sampling pass when a thin section is missed.
+- Use Layers to tune skirt, interior and near wake brightness. Preview skin temperature independently of the gas. Nose-first preview adds a sideslip control.
+- Existing public settings and five named looks carry over. The first save of a 0.15.3 profile preserves a separate snapshot. Older looks retain their numbers and display as Custom. Clean installs start on Vivid.
+- The optional Tatara Flight Recorder can request diagnostic data. No recorder is included or required.
+
+**Still under test** · Tail-on camera transitions, procedural wing coverage and performance on different graphics setups. Bow refraction can show terrain through clouds at the horizon. Try setting Refraction to Off. Brightness and colour are visual approximations.
+
 ## Emberwake 0.15.3 — Leading Edge
 
 - Improved how the reentry glow follows B9 Procedural Wings. On supported wings, the glow now tracks the visible leading edge more closely as the wing geometry changes.

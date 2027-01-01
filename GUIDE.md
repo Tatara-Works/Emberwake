@@ -1,23 +1,20 @@
 # Emberwake guide
 
-**Atmospheric entry visuals for Kerbal Space Program 1.12.5** · 0.15.3 preview · MIT code · separate badge terms
+**Atmospheric entry visuals for Kerbal Space Program 1.12.5** · 0.16.0 · MIT code · separate badge terms
 
 A thin luminous bow hugs the leading edge. A flared envelope can form around a pitched wing or open from the rim of a blunt face, then narrow into a long streak. Moving control surfaces can reshape the flow. The effect follows the active vessel in external flight view.
 
 Emberwake uses stock Unity particle materials and generates its own soft texture. It stores preferences locally and leaves your vessels and game saves untouched. The effect is visual only. Heating, ablation, forces and flight controls stay unchanged. No other mods are required.
 
-## Switching effects
+## Realism
 
-Start with a copy of your KSP install and back up your saves. Try one source per effect. These are feature comparisons from the mod listings and Ember controls. The combinations have not been flight-tested together.
+Choose **F7 → Realism** to enable the research-informed preset. The shield and exposed skin respond to the temperatures reported per part. Hot skin can remain visible during atmospheric deceleration after the gas dims. The wake follows the flow around a shield-first capsule or winged vehicle. A short arc, less diffuse fill and narrow fading strands make it easier to see the craft. A dark pod can be normal if its shield is the only hot part.
 
-| If you use | What Emberwake covers | How to switch |
-| --- | --- | --- |
-| [Firefly](https://spacedock.info/mod/3813/Firefly) | Atmospheric entry glow, bow and wake | Try Emberwake with Firefly disabled in a test install. Emberwake leaves stock effects active. Firefly’s planet and part configs stay specific to Firefly. |
-| [Reentry Particle Effect](https://spacedock.info/mod/819/reentr) or [Reentry Particle Effect Renewed](https://spacedock.info/mod/2373/Reentry%20Particle%20Effect%20Renewed) | Plasma trail and sparks | Disable the extra particle mod for your first flight. If you keep it, compare the result with Emberwake’s **F7 → Sparks** and **Plasma** layers off. |
+The display uses a bounded temperature response, approximations of flow geometry, and a small set of precomputed trends. It never runs a fluid or chemistry solver in flight. Game colour depends on the material, camera angle, particle overlap and other graphics mods. The preset does not predict real-world radiance or survival.
 
-**Keep your heat shields and reentry physics mods.** Emberwake changes the appearance of the active vessel. It leaves heating, ablation and flight dynamics to KSP and your physics mods.
+In preview, **Gas** changes the atmospheric effect. **Layers → Test skin** changes the simulated skin temperature independently. Use **Tail first** for a shield at the base. Use **Nose first → Fine tune → Flow** to adjust pitch and test sideslip up to 5° either way. Ending preview restores live flight inputs. The controls never turn the craft.
 
-**Quick check** · In external view, use **F7 → Start preview → Nose first**. Compare the same view in live flight after **End preview**. Preview alone cannot reveal every interaction with another mod.
+Stock reentry effects stay on. Try one additional visual mod at a time to diagnose duplicate trails, sparks or glow. Keep your preferred heat shield and physics mods.
 
 ## Trail coordination
 
@@ -32,14 +29,14 @@ The threshold is shared across looks. When loading preferences without a WakeSta
 ## Install or update
 
 1. Quit KSP. For an upgrade, back up your existing Emberwake folder outside GameData.
-2. Use the **KSP1125** download from the release. Merge its GameData folder into the game folder. For an upgrade you can replace the DLL and documentation. Keep the existing PluginData folder.
-3. Check for exactly one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Launch KSP, enter flight and press **F7**. The panel should read **0.15.3**.
+2. For an upgrade, replace only the installed DLL inside `GameData/Emberwake/Plugins` and update the documentation separately. Keep `PluginData` in place. For a new install copy the included Emberwake folder directly into GameData.
+3. Check for exactly one copy of `GameData/Emberwake/Plugins/Emberwake.dll`. Launch KSP, enter flight and press **F7**. The panel should read **0.16.0**.
 
 To uninstall, quit KSP and remove only GameData/Emberwake. Restore your backup to roll back. This preview targets Windows KSP 1.12.5. Other platform and graphics combinations need testing.
 
 ## Panel layout
 
-**F7** opens the flight panel. In **Quick view**, adjust intensity, plasma, trail length, wake start speed and particle budget. **Wing geometry** jumps to Skin and **Bow optics** jumps to Bow. **Fine tune** opens the detailed pages used throughout this guide. **My presets** holds five named looks.
+**F7** opens the flight panel. In **Quick view**, adjust intensity, plasma, trail length, wake start speed and particle budget. **Wing geometry** jumps to Skin and **Bow optics** jumps to Bow. **Layers** opens the separate brightness controls. **Fine tune** opens the detailed pages used throughout this guide. **My presets** holds five named looks.
 
 ### B9 Procedural Wings
 
@@ -58,9 +55,9 @@ From the side, look at the edge of the luminous bow against a detailed backgroun
 
 ## Automatic geometry
 
-**F7 → Fine tune → Flow → Geometry** is on by default. The adjacent numbers show the projected area in square metres and the strength of the wake correction. A reading of 0% uses the original incidence response. Extra tip suppression is measured separately so a long round body can turn sideways without regaining a spike. Switch Geometry off for the 0.12.1 calculation at the same settings. Allow the normal geometry and pressure transitions to settle. The switch saves with your settings and named looks. Built-in presets leave it alone. In preview, use Test correction on Move, Fill, Skin, Tail or Bow.
+**F7 → Fine tune → Flow → Geometry** is on by default. The adjacent numbers show the projected area in square metres and the strength of the wake correction. A reading of 0% uses the original incidence response. Extra tip suppression is measured separately so a long round body can turn sideways without regaining a spike. Switch Geometry off for the 0.12.1 calculation at the same settings. Allow the normal geometry and pressure transitions to settle. The switch saves with your settings and named looks. Built-in presets leave it alone. In preview, use Test correction on Move, Fill, Skin or Tail.
 
-The existing windward grid measures each occupied ray once. The front depth distribution estimates how quickly the face widens. The rear depth distribution estimates where the surface recedes. Projected area gives an equivalent diameter. The correction fades on swept or very thin silhouettes and when very few cells are available. No vessel labels or lists of parts select an aerodynamic profile.
+The existing windward grid measures each occupied ray once. The front depth distribution estimates how quickly the face widens. The rear depth distribution estimates where the surface recedes. Projected area gives an equivalent diameter. The correction fades on swept or very thin silhouettes and when very few cells are available. Realism also checks for a crewed pod with an ablator and a compatible shape before it applies the capsule treatment.
 
 - Broad faces can sustain a curved, detached bow at zero incidence. As the surface narrows behind the exposed rim, the plasma can lift away before reaching the back of the vessel.
 - Long cylindrical shapes receive less side glow and less artificial Extra tip extension. Visible model overhangs still contribute. An inaccurate collider or an estimated box can still give the wrong outline.
@@ -75,7 +72,9 @@ F7 saves changes automatically after 0.8 seconds without an edit. Closing the pa
 
 Open **My presets** to save a copy in one of five slots. Choose **Save**, enter a short name and confirm. The name editor temporarily locks ship controls. Save, cancel or press F7 to exit the editor. **Load** recalls the look and keeps your current preview direction, enabled state and window layout. Loading a preset also makes that look the current autosaved configuration. Reset layers leaves named slots intact.
 
-The file is `GameData/Emberwake/PluginData/settings.ini`. The previous file is kept as `settings.ini.bak` after replacement. If loading the primary file fails, Emberwake tries the backup and falls back to defaults if both fail. If you see **Save failed**, check write access to the mod folder and retry **My presets → Save now**. To start over, quit the game and move both files outside GameData. Keep these files private when sharing a build because they can contain your preset names.
+Preferences live in `GameData/Emberwake/PluginData`. The current public file is `settings.ini`. A previous copy rotates to `settings.ini.bak` on save. **Save failed** means a write did not finish. Check that the directory is writable and retry **My presets → Save now**. If neither available public file can be read, controls remain usable for that session in **Read only** mode. For a full reset quit KSP first and move the entire PluginData directory outside the game. Keep preset files private when sharing reports.
+
+The 0.15.3 format recorded your controls and five slots without a base preset name. Those profiles appear as **Custom** and run with the original artistic controls. The three new layer multipliers start at 1× for those profiles. The first save of an upgraded legacy profile keeps `settings.pre-0.16.ini` as a separate snapshot if absent. With KSP closed, you can copy that snapshot over `settings.ini` to recover the previous tuning. Preserve a separate backup of your current files first. If you have only private test settings, see [the import order and rollback steps](README.md#your-settings).
 
 ## Bulb length
 
@@ -89,9 +88,10 @@ Compare **1×** (the original shape) and **4×** at 75° using Vivid. Flight and
 | --- | --- | --- | --- |
 | Flight | Ultra | 90× | Softer light, fewer sparks and a tighter bow |
 | Vivid · default | Max | 180× | Warm rim, violet wake and a long taper |
+| Realism | Ultra | 9× | Separate thermal glow, restrained arc and shorter atmospheric wake |
 | Extreme | Max | 360× | Larger cap, brighter moving highlights and a broader skirt |
 
-All three use 84% simulated heat in preview. Live flight uses vessel telemetry. Presets leave the selected shader and preview direction alone. **Reset layers** restores Vivid and Auto. The original **Ultra / 12×** and **Max / 90×** presets remain below the reset button. Selecting only a quality tier keeps the other settings.
+These four presets start at 84% simulated heat or gas in preview. Live flight uses vessel telemetry. Selecting a built-in preset changes the active visual controls and the particle budget. **Reset layers** restores Vivid and Auto. **Ultra 12×** and **Max 90×** are additional artist looks in the top row. Use the separate **Particle budget** buttons to adjust quality while keeping Realism active.
 
 ## Bow
 
@@ -115,6 +115,8 @@ The cap follows the estimated leading edge. Its size responds to craft dimension
 | Fill | Fill toggles translucent emission between strands. Density controls brightness, Width adjusts lateral spread and Blue mix shifts the tint from warm through rose to blue. |
 | Skin | Hull wrap, Nose wrap and Extra tip adjust coverage. Transition blends changes in sampled geometry. Wings Auto looks for procedural wing names. Wide includes more lifting surfaces. Wing rim needs Glow, Hull wrap and a readable wing outline. |
 | Flow | Skirt controls flow deflection. Bulb length stretches the envelope from 1× to 6×. Stretch elongates the flare at steep angles. Bow glow controls the leading cap. Test pitch works in Nose first preview from −85° to 85°. |
+| Bow | Adjusts the luminous front and experimental refraction. Set Refraction to Off to diagnose terrain showing through clouds. |
+| Layers | Adjusts skirt, interior and near wake. In Realism preview, Test skin sets simulated skin temperature from 600 to 2,800 K. |
 | Tail | Controls the final taper, interior volume, distant streak and spark population. The readout shows active spark seeds and the current trail target. |
 
 | Tail control | Range | Effect at fixed heat |
@@ -145,11 +147,11 @@ Include the game and mod versions, quality tier, preview or live mode, angle and
 Install Mono with mcs. Set MANAGED to the absolute path of the game's KSP_x64_Data/Managed directory or a compatible KSP 1.12.5 reference set. Run these commands in the source root.
 
 ```sh
-./test.sh
-./build.sh
+sh test.sh
+sh build.sh
 ```
 
-The numerical and file checks require only Mono. The test script saves and reloads temporary preferences in separate processes. The build writes GameData/Emberwake/Plugins/Emberwake.dll. Keep reference libraries outside the repository. To review a visual change, compare the same pitch, heat and shader at the same camera distance. The build embeds the included Mission.png badge.
+The core numerical and file checks require only Mono. Use `sh check.sh` to include camera, upgrade, thermal, capsule and observer checks. When MANAGED is set the full check also builds the plugin and uses monodis to inspect it. The test script saves and reloads temporary preferences in separate processes. The build writes GameData/Emberwake/Plugins/Emberwake.dll. Keep reference libraries outside the repository. To review a visual change, compare the same pitch, heat and shader at the same camera distance. The build embeds the included Mission.png badge.
 
 ## Credits
 

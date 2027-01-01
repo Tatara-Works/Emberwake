@@ -1,4 +1,4 @@
-// Emberwake 0.15.3 | MIT. All units in the flow frame are metres.
+// Emberwake 0.16.0 | MIT. All units in the flow frame are metres.
 // +Z points downwind. This file has no Unity dependencies.
 using System;
 namespace Emberwake
@@ -190,10 +190,11 @@ internal struct Solid
 internal struct Site
 {
     public V p, normal;
-    public int seed, path, lastPath;
+    public int seed, path, lastPath, owner;
     public float light, pathMix, width;
-    public Site(V p, V n, int seed)
+    public Site(V p, V n, int seed, int source = -1)
     {
+        owner = source;
         this.p = p;
         normal = n;
         this.seed = seed;
@@ -221,7 +222,7 @@ internal interface IVisualTip
 {
     bool TryTip(Solid[] shapes, int count, V front, float spacing, float length, out V tip);
 }
-internal sealed class Flow
+internal sealed partial class Flow
 {
     const int Fine = 37, SideMax = Fine + 2;
     public bool HasSurface { get; private set; }
@@ -253,6 +254,7 @@ internal sealed class Flow
     {
         incidenceBlend = Loading = retained = Incidence = Opening = 0;
         bias = new V();
+        guideForward = new V();
     }
     public void AdvanceLoad(float dt, V forward, float q, bool preview, float heat)
     {
@@ -264,6 +266,7 @@ internal sealed class Flow
             ResetLoad();
             return;
         }
+        guideForward = forward;
         float sine = Heat.Sat((float)Math.Sqrt(forward.x * forward.x + forward.y * forward.y));
         Incidence = (float)Math.Asin(sine) * 57.29578f;
         // Delay the opening and recovery across inputs, without changing
@@ -301,7 +304,85 @@ internal sealed class Flow
         Vivid,
         Extreme,
         Ultra,
-        Max
+        Max,
+        Realism
+    }
+    // Private 08J visual model. No field in this class is a calibrated radiance.
+    public bool Realism;
+
+    // 08K. A display pass is applied once, after the companion scan and fit.
+    // Every pass uses the same sites and the same particle budget. Never use
+    // a geometry/wing switch to hide a highlight in a comparison.
+    public enum Pass { Reference, Soft, NoSurface, NoLines, FillOnly, SurfaceOnly, GasOnly }
+    public Pass LightPass = Pass.Soft;
+
+    void Attenuate(int begin, int end, float multiplier)
+    {
+        for (int i = begin; i < end; ++i) dots[i].alpha *= multiplier;
+    }
+
+    void FinishLight(int skinEnd, int bowStart, int plasmaStart, float heat)
+    {
+        int endFill = Count - FarCount, startFill = endFill - FillCount;
+        int startLines = plasmaStart + SkirtCount;
+        switch (LightPass)
+        {
+            case Pass.Reference: return;
+            case Pass.NoSurface:
+                Attenuate(0, skinEnd, 0);
+                Attenuate(bowStart, plasmaStart, 0);
+                return;
+            case Pass.NoLines:
+                Attenuate(startLines, startFill, 0);
+                return;
+            case Pass.FillOnly:
+                Attenuate(0, startFill, 0);
+                Attenuate(endFill, Count, 0);
+                return;
+            case Pass.SurfaceOnly:
+            case Pass.GasOnly:
+            case Pass.Soft: break;
+            default: return;
+        }
+        // Artistic exposure controls. Fade partial heating smoothly. Do not
+        // move, recolor or brighten the clouds behind the vehicle.
+        float mix = Smooth((heat - .24f) / .48f);
+        float surfaceMix = thermal ? 1 : mix;
+        if (surfaceMix <= 0) return;
+        Attenuate(0, skinEnd, 1 - .55f * surfaceMix);
+        Attenuate(bowStart, bowStart + BowCount, 1 - .56f * mix);
+        Attenuate(bowStart + BowCount, plasmaStart - HullCount, 1 - .48f * surfaceMix);
+        Attenuate(plasmaStart - HullCount, plasmaStart, 1 - .74f * surfaceMix);
+        int strandStart = startLines + SheetCount;
+        float inv = 1 / Math.Max(.05f, .22f * bodyLength);
+        for (int i = startLines; i < startFill; ++i)
+        {
+            float x = (dots[i].p.z - Aft) * inv;
+            if (x >= 1) continue;
+            float cut = i < strandStart ? .57f : .76f;
+            dots[i].alpha *= 1 - cut * mix * (1 - Smooth(x));
+        }
+    }
+    public float NearLight = 1, SkirtLight = 1, InteriorLight = 1;
+
+    public float EntryHeat(double speed, double density, double mach, float start)
+    {
+        if (!Realism)
+            return Heat.Global(speed, density, mach, start);
+        // Keep the configured onset and the existing sqrt(rho)*V^3 proxy.
+        // Omit the purely artistic early-ascent glow floor. Preview bypasses both.
+        if (!(start >= 400 && start <= 2000 && speed > start))
+            return 0;
+        return Smooth((float)((speed - start) / (.24 * start))) * Heat.Level(speed, density, mach);
+    }
+
+    // Apply gains after layer generation so a dimmer layer doesn't buy extra
+    // particles for a different layer. Positions and the common cap survive.
+    void ScaleLight(int first, float factor)
+    {
+        if (factor == 1) return;
+        for (int i = first; i < Count; ++i)
+            dots[i].alpha = Heat.Sat(dots[i].alpha * factor);
     }
     // Apply only rendering settings. Keep steering, live telemetry, and the
     // selected preview pose intact for comparisons at exactly the same angle.
@@ -310,6 +391,9 @@ internal sealed class Flow
     {
         ResetFill();
         ResetTail();
+        Realism = look == Look.Realism;
+        NearLight = SkirtLight = InteriorLight = 1;
+        balanceValid = false;
         BowGain = BowStandOff = BowCurve = BowWidth = BowFlare = 1;
         BowDrift = 0;
         WingGain = 1;
@@ -361,7 +445,7 @@ internal sealed class Flow
         FarGlow = 1.43f;
         SparkAmount = 1.03f;
         SparkReach = 1.90f;
-        if (look == Look.Flight)
+        if (look == Look.Flight || Realism)
         {
             quality = 2;
             intensity = 1.62f;
@@ -384,6 +468,35 @@ internal sealed class Flow
             BowStandOff = .73f;
             BowWidth = .88f;
             BowDrift = .24f;
+            if (Realism)
+            {
+                // Let the exposed leading edges and interior read through the shell.
+                intensity = 1.33f;
+                nearLength = 1.10f;
+                plasma = 2.32f;
+                trail = 9;
+                SkirtLight = .18f;
+                InteriorLight = 1.08f;
+                NearLight = .46f;
+                SkirtGain = .82f;
+                SkirtLength = .65f;
+                BulbLength = 1;
+                Taper = .90f;
+                Spread = .35f;
+                Breakup = .72f;
+                StreakWidth = 1;
+                FillDensity = 1.48f;
+                FillWidth = 1.0f;
+                BlueMix = .35f;
+                SparkAmount = .10f;
+                SparkReach = .64f;
+                BowGain = .48f;
+                BowStandOff = .55f;
+                BowWidth = .73f;
+                BowDrift = .10f;
+                Detail = .55f;
+                TailSpeed = 1.08f;
+            }
         }
         else if (look == Look.Extreme)
         {
@@ -472,6 +585,7 @@ internal sealed class Flow
                                                           (.044f + .061f * section.blunt + .048f * Loading)));
             gap += section.weight * (gapByShape - gap);
         }
+        if (CapsuleWeight>0) gap=Capsule.Gap(gap,section.diameter,BowStandOff,CapsuleWeight);
         BowDistance = gap;
         float energy = BowGain * Smooth((heat - .25f) / .60f) * Math.Min(1.42f, (float)Math.Sqrt(gain)) *
                        (.34f + .66f * view) * (.44f + .55f * Loading);
@@ -551,6 +665,70 @@ internal sealed class Flow
         BulbLength = Taper = Volume = StreakWidth = FarGlow = SparkAmount = SparkReach = 1;
     }
     float taperScale = 1;
+    // 08G N2 960 updates. Spanwise sigma of the squared positive temperature
+    // excess, in metres on the reference hull, at 0.25, 0.50 and 1.00 L.
+    // The *relative* growth is a shape guide only. No plasma density or colour
+    // is inferred from it. See reference/ for the extraction and sensitivity.
+    public V GuideRight = new V();
+    V guideForward, pitchNormal;
+    float guideWeight, guideHalf, guideEnd, invBody, downwash;
+    public float ShapeWeight { get { return guideWeight; } }
+    void PrepareGuide(float heat)
+    {
+        guideWeight = LowWeight = 0;
+        if (!Realism || WingPanels < 2 || bodyLength < .5f || guideForward.z >= 0 ||
+            !GuideRight.Within(1.01f) || Math.Abs(GuideRight.Dot(GuideRight)-1) > .025f ||
+            Math.Abs(GuideRight.z) >= .34f) return;
+        // Remain perpendicular to projected right even at nonzero slip. The
+        // supplied right is independent of the optional B centering pass.
+        float norm = (float)Math.Sqrt(GuideRight.x*GuideRight.x + GuideRight.y*GuideRight.y);
+        pitchNormal = new V(GuideRight.y/norm, -GuideRight.x/norm, 0);
+        float sine = pitchNormal.Dot(guideForward);
+        float angle = (float)Math.Asin(Heat.Sat(Math.Abs(sine))) * 57.29578f;
+        // Fade back to ordinary geometry outside the pitched-flight sweep,
+        // especially when the vessel is side-on during a tumble.
+        guideWeight = Smooth((angle - 5) * .1f) * (1 - Smooth((angle - 35) / 20)) *
+                      (1 - Smooth((Math.Abs(GuideRight.z)-.09f)*4)) *
+                      Smooth((heat - .30f) / .35f) * (1 - section.weight);
+        if (StudyZ && angle < 15) SetLowWing(angle, heat);
+        if (guideWeight <= 0) return;
+        float lo = Heat.Sat((25 - angle) * .10f);
+        float hi = Heat.Sat((angle - 25) * .10f);
+        float quarter = 3.963f + (3.605f - 3.963f) * lo + (4.435f - 3.963f) * hi;
+        guideHalf = (4.636f + (4.285f - 4.636f) * lo + (5.166f - 4.636f) * hi) / quarter - 1;
+        guideEnd = (5.843f + (5.455f - 5.843f) * lo + (6.444f - 5.843f) * hi) / quarter - 1;
+        invBody = 1 / bodyLength;
+        if (StudyY) SetNearTable(sine,lo,hi);
+        downwash = Math.Min(.45f * bodyLength, 1.65f * WidthRadius) * sine;
+    }
+    // Study 06: the projected nose was pulling detached light upward.
+    // Relax only the detached plume toward the aft end, without translating
+    // the hull or setting its height equal to any CFD centroid.
+    void RelaxDetached(int first)
+    {
+        if (guideWeight <= 0) return;
+        for (int i=first; i<Count; ++i)
+        {
+            V p = dots[i].p;
+            if (p.z <= Aft) continue;
+            float u = Smooth((p.z - Aft) * invBody / .92f);
+            float h = (p - centre).Dot(pitchNormal);
+            float relax = downwash + h * (h * downwash > 0 ? .18f : .07f);
+            V q = p - pitchNormal * (relax * guideWeight * u);
+            if (StudyY) q = NearPosition(p,q,(p.z-Aft)*invBody);
+            if (Math.Abs(q.x) <= 300 && Math.Abs(q.y) <= 300) dots[i].p = q;
+        }
+    }
+    // Retain each strand's local origin, lateral motion and steering. Ramp
+    // through the measured region, then smoothly relinquish the extra spread.
+    float Growth(float distance)
+    {
+        float x = distance * invBody;
+        if (x <= .25f || x >= 2.25f) return 0;
+        float delta = x < .5f ? guideHalf * Smooth(4 * (x - .25f)) :
+                      guideHalf + (guideEnd - guideHalf) * Smooth(2 * (x - .5f));
+        return delta * (1 - Smooth(.8f * (x - 1)));
+    }
     float TaperTime(float t) { return t <= 1.25f ? t : 1.25f + (t - 1.25f) / taperScale; }
     float At(float t) { return Opening * (1 + (retained - Loading) * .68f * Heat.Sat(t)); }
     // The opening distance depends on the vessel, independent of trail
@@ -574,6 +752,15 @@ internal sealed class Flow
         radial.z = 0;
         float expansion = Smooth(t / 1.25f) * (1 - Smooth((t - 1.25f) / 3.5f));
         float relax = Smooth((t - 1.45f) / 2.9f) * (1 - Smooth((t - 13) / 15));
+        if (guideWeight > 0)
+        {
+            float x = (p.z - start) * invBody;
+            float w = guideWeight * (1 - Smooth((x - 1) * .8f));
+            // Ease the artist flare out of the first hull length. The
+            // downstream expansion comes from the N2 width ratios instead.
+            expansion += w * (.38f * Smooth(x * 4) + 2.25f * Growth(p.z - start) - expansion);
+            relax *= 1 - w;
+        }
         V vector = radial * .39f + s.normal * (unit * .37f);
         p = p + vector * (expansion * response);
         V offset = p - centre;
@@ -777,6 +964,14 @@ internal sealed class Flow
     {
         if (!(dt > 0 && dt <= .1f))
             return;
+        balanceAge += dt;
+        if (balanceValid)
+        {
+            // Move continuously between the lower-rate diagnostic samples.
+            float amount = 1 - (float)Math.Exp(-dt * 3);
+            for (int j = 0; j < Stations; j++)
+                shifts[j] += (targets[j] - shifts[j]) * amount;
+        }
         AdvanceGeometry(dt);
         clocksRunning = true;
         SparkClock += dt * SparkSpeed;
@@ -870,6 +1065,10 @@ internal sealed class Flow
     float persistence = 1, emission = 1;
     public void Atmosphere(double speed, double density, bool preview)
     {
+        if (!preview) Compare(false);
+        simulatingSkin = preview;
+        RealismSpeed = preview ? PreviewSpeed : speed>=0 && speed<100000 ? (float)speed : 0;
+        if (!(RealismSpeed>=0 && RealismSpeed<100000)) RealismSpeed=ReferenceSpeed;
         persistence = emission = 1;
         if (preview || !(speed > 0 && speed < 100000 && density > 0 && density < 200))
             return;
@@ -954,6 +1153,14 @@ internal sealed class Flow
     {
         bool ease = transition && SmoothSeconds > .001f && SkinCount > 0 && RimCount > 0 &&
                     HasSurface == (surface != null);
+        float lateral = CraftRight.x * CraftRight.x + CraftRight.y * CraftRight.y;
+        bool usable = CraftRight.Within(1.01f) && lateral > .25f &&
+                      Math.Abs(CraftRight.Dot(CraftRight) - 1) < .025f;
+        V nextAxis = usable ? new V(CraftRight.x, CraftRight.y, 0) * (1 / (float)Math.Sqrt(lateral)) : new V();
+        if (!ease || !usable || !canBalance || nextAxis.Dot(balanceAxis) < .96f)
+            balanceValid = false;
+        canBalance = usable;
+        balanceAxis = nextAxis;
         if (ease)
         {
             faceTrack.Save(skin, SkinCount);
@@ -961,6 +1168,7 @@ internal sealed class Flow
             outletTrack.Save(feeds, FeedCount);
             shoulderTrack.Save(shoulders, Sectors);
             anchorTrack.Save(origins, origins.Length);
+            pairedTrack.Save(paired, paired.Length);
             wingTrack.Save(wings.sites, wings.Count);
             hullTrack.Save(hull, HullSites);
             wrapTrack.Save(wrap, WrapSites);
@@ -1011,6 +1219,7 @@ internal sealed class Flow
         FeedCount = outletTrack.Target(feeds, FeedCount);
         shoulderTrack.Target(shoulders, Sectors);
         anchorTrack.Target(origins, origins.Length);
+        pairedTrack.Target(paired, paired.Length);
         wings.Count = wingTrack.Target(wings.sites, wings.Count);
         HullSites = hullTrack.Target(hull, HullSites);
         WrapSites = wrapTrack.Target(wrap, WrapSites);
@@ -1049,6 +1258,7 @@ internal sealed class Flow
         FeedCount = outletTrack.Show(feeds, u);
         shoulderTrack.Show(shoulders, u);
         anchorTrack.Show(origins, u);
+        pairedTrack.Show(paired, u);
         wings.Count = wingTrack.Show(wings.sites, u);
         HullSites = hullTrack.Show(hull, u);
         WrapSites = wrapTrack.Show(wrap, u);
@@ -1061,6 +1271,7 @@ internal sealed class Flow
     readonly Site[] hull = new Site[HullKeys];
     readonly SiteTrack hullTrack = new SiteTrack(HullKeys, HullKeys);
     readonly V[] edgeBuffer = new V[Fine];
+    readonly int[] edgeSourceIndex = new int[Fine];
     public float HullGain = 0, ExtraReach = 0;
     public int HullSites { get; private set; }
     public int HullCount { get; private set; }
@@ -1071,7 +1282,7 @@ internal sealed class Flow
     {
         float dz = HullLength / (Bands - 1);
         V first = new V();
-        int firstBand = -1;
+        int firstBand = -1, frontPart = -1;
         float minX = Miss, minY = Miss, maxX = -Miss, maxY = -Miss;
         for (int band = 0; band < Bands; band++)
         {
@@ -1083,6 +1294,8 @@ internal sealed class Flow
                     V point;
                     if (!sections.Edge(band, edge, col, out point))
                         continue;
+                    edgeSourceIndex[n] = sections.Owner(band, edge, col);
+                    if (firstBand < 0) frontPart = edgeSourceIndex[n];
                     edgeBuffer[n++] = point;
                     if (firstBand < 0)
                         firstBand = band;
@@ -1106,7 +1319,7 @@ internal sealed class Flow
                     int slot = count == 1 ? Samples / 2 : (j * (Samples - 1) + (count - 1) / 2) / (count - 1);
                     V p = edgeBuffer[q];
                     float spacing = Step * Math.Max(1, (float)n / count);
-                    Site s = new Site(p, dir, (band * Edges + edge) * Samples + slot);
+                    Site s = new Site(p, dir, (band * Edges + edge) * Samples + slot, edgeSourceIndex[q]);
                     s.width = Math.Max(dz, spacing);
                     s.light =
                         (.62f + .38f * Heat.Sat(n / 4f)) * Heat.Sat(dz / Step) * Heat.Sat(spacing / s.width);
@@ -1139,7 +1352,7 @@ internal sealed class Flow
             return;
         // Bridge a visual overhang using only the new glow layer. No plasma
         // origins, aerodynamic geometry or control timing depend on this.
-        Site cap = new Site(pointTip, new V(0, 0, -1), BaseKeys);
+        Site cap = new Site(pointTip, new V(0, 0, -1), BaseKeys, frontPart);
         cap.width = Step;
         cap.light = 1;
         hull[HullSites++] = cap;
@@ -1153,7 +1366,7 @@ internal sealed class Flow
             for (int j = 0; j < rows; j++)
             {
                 float u = (j + .5f) / rows;
-                Site s = new Site(pointTip + (end - pointTip) * u, normal, BaseKeys + 1 + k * BridgeRows + j);
+                Site s = new Site(pointTip + (end - pointTip) * u, normal, BaseKeys + 1 + k * BridgeRows + j, frontPart);
                 s.width = Math.Max(Step, TipExtension / rows);
                 s.light = .65f + .4f * u;
                 hull[HullSites++] = s;
@@ -1203,7 +1416,7 @@ internal sealed class Flow
                 float lift = Math.Min(Clearance, .26f * Step) + .09f * Step;
                 V p = s.p + s.normal * lift;
                 float alpha = energy * s.light * (1.24f + .64f * front) * spacing / width;
-                Add(p, width, Mix(colour, core, .46f + .54f * front), alpha);
+                AddSurface(s.owner, p, width, Mix(colour, core, .46f + .54f * front), alpha);
             }
         }
         WingCount = Count - before;
@@ -1269,7 +1482,7 @@ internal sealed class Flow
             alpha *= 1 - section.weight * (.82f - .38f * front);
             if (!extra)
                 alpha *= Math.Min(1, (Step + dz) / (2 * spacing));
-            Add(p, diameter, Mix(warm, hotEdge, .22f + .44f * rim + .34f * front), alpha);
+            AddSurface(s.owner, p, diameter, Mix(warm, hotEdge, .22f + .44f * rim + .34f * front), alpha);
         }
         HullCount = Count - before;
     }
@@ -1319,7 +1532,7 @@ internal sealed class Flow
                     }
             }
         }
-        wrap[WrapSites++] = new Site(leading, new V(0, 0, -1), 0);
+        wrap[WrapSites++] = new Site(leading, new V(0, 0, -1), 0, owner);
         for (int k = 0; k < 8; k++)
         {
             int dx = k % 4 == 0 ? 0 : (k < 4 ? 1 : -1), dy = k % 4 == 2 ? 0 : (k < 2 || k > 6 ? 1 : -1);
@@ -1341,7 +1554,7 @@ internal sealed class Flow
                 {
                     V point = prev + (p - prev) * ((j + .5f) / n);
                     float distance = (point.z - leading.z) / Step;
-                    var w = new Site(point, dir, 1 + k * 32 + (ring - 1) * 8 + j);
+                    var w = new Site(point, dir, 1 + k * 32 + (ring - 1) * 8 + j, owners[at]);
                     w.light = (.26f + .74f * Heat.Sat(distance * .55f)) * (1 - Smooth((distance - 8) / 15)) *
                               (1 - Smooth((point.z - leading.z) / (.56f * HullLength)));
                     if (w.light > .005f)
@@ -1367,15 +1580,15 @@ internal sealed class Flow
             Site s = wrap[i];
             if (s.seed == 0)
             {
-                Add(s.p - back * lift, Step * 2.0f, color, energy * .69f * s.light);
-                Add(s.p - back * lift, Step * 4.5f, hot, energy * .29f * s.light);
+                AddSurface(s.owner, s.p - back * lift, Step * 2.0f, color, energy * .69f * s.light);
+                AddSurface(s.owner, s.p - back * lift, Step * 4.5f, hot, energy * .29f * s.light);
             }
             else
             {
                 V p = s.p + s.normal * lift - back * (.20f * Step);
-                Add(p, Step * 1.95f, color, energy * .17f * s.light);
+                AddSurface(s.owner, p, Step * 1.95f, color, energy * .17f * s.light);
                 if ((s.seed & 1) == 1)
-                    Add(p, Step * 3.65f, hot, energy * .068f * s.light);
+                    AddSurface(s.owner, p, Step * 3.65f, hot, energy * .068f * s.light);
             }
         }
         WrapCount = Count - before;
@@ -1457,6 +1670,13 @@ internal sealed class Flow
             }
             // If an entire part has no useful collider, keep the old
             // aerodynamic estimate. A ray missing a real wing remains empty.
+            // A mesh-verified thin wing can fall between even the subcell samples.
+            // Do not inflate it into an axis-aligned rectangle while it is edge-on.
+            if (hits == 0 && wingGrid != null && wingGrid.Has(k))
+            {
+                traced[k] = false;
+                continue;
+            }
             traced[k] = hits > 0;
             if (hits > 0)
                 TracedParts++;
@@ -1477,7 +1697,7 @@ internal sealed class Flow
                     if (!(end >= z && end <= s.c.z + s.r.x + s.r.y + s.r.z + .5f))
                         end = s.c.z + s.HalfLength;
                     lastHit[ix] = depth[ix] == Miss ? end : Math.Max(end, lastHit[ix]);
-                    sections.Span(i, j, z, end);
+                    sections.Span(i, j, z, end, k);
                     if (z < depth[ix])
                     {
                         depth[ix] = z;
@@ -1507,7 +1727,7 @@ internal sealed class Flow
                 V p = new V(ox + i * Step, oy + j * Step, depth[ix]);
                 if (SkinCount > 0 && p.z < skin[tip].p.z)
                     tip = SkinCount;
-                skin[SkinCount++] = new Site(p, new V(), ix);
+                skin[SkinCount++] = new Site(p, new V(), ix, owners[ix]);
                 if (depth[ix + 1] != Miss && depth[ix - 1] != Miss && depth[ix + Side] != Miss &&
                     depth[ix - Side] != Miss)
                     continue;
@@ -1526,7 +1746,7 @@ internal sealed class Flow
                 }
                 float len = (float)Math.Sqrt(vx * vx + vy * vy);
                 V normal = len > .01f ? new V(vx / len, vy / len, 0) : new V(1, 0, 0);
-                Site boundary = new Site(p, normal, ix);
+                Site boundary = new Site(p, normal, ix, owners[ix]);
                 boundary.path = sections.Path(boundary);
                 boundary.p = boundary.p + normal * (.34f * Step);
                 rim[RimCount++] = boundary;
@@ -1536,12 +1756,21 @@ internal sealed class Flow
         CollectSurface(Side);
         if (SkinCount > 0)
             TraceTip(tip, Side, surface, owners[skin[tip].seed]);
+        bool narrow = x1 - x0 < y1 - y0;
+        FindOrigins(origins, tip, narrow, false);
+        if (canBalance && WingPanels >= 2)
+            FindOrigins(paired, tip, narrow, true);
+    }
+    void FindOrigins(Site[] dest, int tip, bool narrow, bool reverse)
+    {
         // Stable angular anchors prevent jumps from arbitrary rim array indices.
         // Use opposite pairs, then distribute additional pairs by the golden angle.
-        for (int i = 0; i < origins.Length && RimCount > 0; i++)
+        for (int i = 0; i < dest.Length && RimCount > 0; i++)
         {
             float a = (i / 2) * 2.399963f + (i % 2) * 3.141593f + .17f;
             V axis = new V((float)Math.Cos(a), Sin(a), 0);
+            if (reverse)
+                axis = ReflectAxis(axis);
             float high = -100000;
             for (int j = 0; j < RimCount; j++)
             {
@@ -1550,14 +1779,14 @@ internal sealed class Flow
                 float score = delta.Dot(axis) - .75f * lateral + .5f * Step * rim[j].normal.Dot(axis);
                 for (int k = 0; k < i; k++)
                 {
-                    V other = origins[k].p - rim[j].p;
+                    V other = dest[k].p - rim[j].p;
                     float dr2 = other.x * other.x + other.y * other.y;
                     score -= 4 * Step / (.12f + dr2 / (Step * Step));
                 }
                 if (score > high)
                 {
                     high = score;
-                    origins[i] = rim[j];
+                    dest[i] = rim[j];
                 }
             }
         }
@@ -1570,12 +1799,14 @@ internal sealed class Flow
                 lead = Math.Min(lead, rim[i].p.z);
             if (lead - skin[tip].p.z > Step * .6f)
             {
-                V thin = x1 - x0 < y1 - y0 ? new V(1, 0, 0) : new V(0, 1, 0);
+                V thin = narrow ? new V(1, 0, 0) : new V(0, 1, 0);
+                if (reverse && Math.Abs(thin.Dot(balanceAxis)) > .7071f)
+                    thin = thin * (-1);
                 for (int i = 0; i < 2; i++)
                 {
                     Site noseSite = new Site(skin[tip].p, thin * (i == 0 ? 1 : -1), skin[tip].seed);
                     noseSite.path = sections.Path(noseSite);
-                    origins[i + 2] = noseSite;
+                    dest[i + 2] = noseSite;
                 }
             }
         }
@@ -1793,16 +2024,24 @@ internal sealed class Flow
             return new V(1, .32f, .105f);
         }
     }
+    // The optional observer uses these half-open ranges after the final exposure pass.
+    // No tags per dot, extra draws or changes to the particle budget.
+    internal int FirstWake, FirstSpark, FirstBow, FirstPlasma;
     public void Draw(float time, float heat, float gain, float length, V tint, bool glow, bool wake,
                      bool sparks, float plasma = 0, float trail = 5, int quality = 0, float sideView = 1)
     {
+        FirstWake = FirstSpark = FirstBow = FirstPlasma = 0;
+        guideWeight = LowWeight = 0;
+        CapsuleWeight = 0;
         BowDistance = 0;
         Count = BowCount = SkirtCount = WingCount = FarCount = HullCount = WrapCount = FillCount =
             PlasmaCount = Highlights = SheetCount = LongStrands = ActiveSparks = 0;
         Limit = Capacity(quality);
         InteriorCount = ringRows = ringLanes = 0;
         bulbExtra = SkirtReach = TrailLength = Opening = PeakReach = 0;
-        if (!(heat > .005f && heat <= 1 && gain > 0 && gain <= 4 && length > 0 && length <= 3 && time >= 0 &&
+        thermal = StudyA;
+        if (thermal && simulatingSkin) simulated = ThermalLight.At(PreviewKelvin);
+        if (!((heat > .005f || (thermal && glow && heat >= 0)) && heat <= 1 && gain > 0 && gain <= 4 && length > 0 && length <= 3 && time >= 0 &&
               time < 1e8f) ||
             SkinCount == 0)
             return;
@@ -1813,6 +2052,8 @@ internal sealed class Flow
                     (Math.Min(24, Math.Max(.08f, section.diameter * (.49f + .12f * section.blunt))) - unit);
         Opening = Math.Min(1.60f + .6f * Heat.Sat((SkirtGain - 1.8f) / .8f), Loading * SkirtGain) *
                   Smooth((heat - .19f) / .51f);
+        PrepareGuide(heat);
+        if (StudyY) StartStudy(heat);
         if (Opening < .003f)
             Opening = 0;
         fillBlend = Math.Max(incidenceBlend, Detachment);
@@ -1830,6 +2071,10 @@ internal sealed class Flow
                 section.diameter * (1.25f + .85f * section.blunt + .45f * section.turn) * persistence;
             TrailLength += section.weight * (Math.Max(.2f, range) - TrailLength);
         }
+        // A stable sampling envelope decouples brightness changes from the
+        // downstream particle budget. The exposure is set in AddSurface.
+        float skinLevel = thermal ? .80f : heat;
+        float litSkin = gain * skinLevel;
         float bright = gain * heat;
         float fast = clocksRunning ? TailClock : time * TailSpeed;
         float sparkTime = clocksRunning ? SparkClock : time * SparkSpeed;
@@ -1845,24 +2090,26 @@ internal sealed class Flow
                 Site s = skin[i];
                 float ripple = Sin(5 * time + s.p.x / r * 4 + s.p.y / r * 2);
                 float lift = step * (.32f + .055f * ripple) + r * .009f;
-                Add(s.p - back * lift, step * 3.15f, hot, bright * (.092f + .01f * ripple) * s.light);
+                AddSurface(s.owner, s.p - back * lift, step * 3.15f, hot, litSkin * (.092f + .01f * ripple) * s.light);
             }
             int limit = Math.Min(256, RimCount);
             for (int i = 0; i < limit; i++)
             {
                 Site s = rim[i * RimCount / limit];
-                Add(s.p + s.normal * (step * .12f) - back * (step * .14f), step * 3.15f, hot,
-                    bright * .23f * s.light);
+                AddSurface(s.owner, s.p + s.normal * (step * .12f) - back * (step * .14f), step * 3.15f, hot,
+                    litSkin * .23f * s.light);
             }
         }
         if (glow)
-            DrawWrap(heat, gain, hot, back);
+            DrawWrap(skinLevel, gain, hot, back);
         int baseSeeds = quality <= 0 ? 42 : quality == 1 ? 70 : quality >= 3 ? 148 : 112;
         int sparkSeeds = sparks ? (int)(baseSeeds * SparkAmount + .5f) : 0;
         int extraSparkDots = 6 * Math.Max(0, sparkSeeds - baseSeeds);
         float extent = Math.Min(36, (.65f + r * 4.8f) * length * (.55f + .45f * heat));
+        int skinEnd = Count;
         if (wake)
         {
+            int firstWake = Count;
             int lanes = Math.Min(FeedCount, 108);
             // Leave space for every spark, even when all faces are visible.
             int budget = Math.Min(2100, 3200 - Count - 42 * 6 - extraSparkDots);
@@ -1898,8 +2145,10 @@ internal sealed class Flow
                     Add(pos, width, color, alpha * Math.Min(1, step * 4 / width));
                 }
             }
+            ScaleLight(firstWake, NearLight);
         }
 
+        int wakeEnd = Count;
         if (sparks && FeedCount > 0 && heat > .27f)
         {
             float amount = Heat.Sat((heat - .27f) / .56f);
@@ -1935,16 +2184,29 @@ internal sealed class Flow
                 }
             }
         }
+        int bowStart = Count;
         if (glow)
             DrawBow(quality, heat, gain, hot, tint, Heat.Sat(sideView));
         if (glow)
-            DrawWings(heat, gain, hot, tint, quality, plasma);
+            DrawWings(skinLevel, gain, hot, tint, quality, plasma);
         if (glow)
-            DrawHull(heat, gain, time, hot, tint, quality, Heat.Sat(sideView), plasma);
+            DrawHull(skinLevel, gain, time, hot, tint, quality, Heat.Sat(sideView), plasma);
+        int plasmaStart = Count;
+        FirstWake=skinEnd; FirstSpark=wakeEnd; FirstBow=bowStart; FirstPlasma=plasmaStart;
         // A separately controlled, hotter component leaves the original
         // low-heat glow and near wake completely unchanged.
         if (plasma > 0 && plasma <= 6 && trail >= .5f && trail <= MaxTrail && RimCount > 0 && heat > .30f)
-            DrawPlasma(waveTime, fast, heat, plasma, trail, quality, Heat.Sat(sideView), tint);
+        {
+            int firstPlasma = Count;
+            DrawBalanced(waveTime, fast, heat, plasma, trail, quality, Heat.Sat(sideView), tint);
+            RelaxDetached(firstPlasma);
+        }
+        else
+            balanceValid = false;
+        if (StudyY) ShadeY(skinEnd,wakeEnd,bowStart,plasmaStart,heat);
+        if (thermal) SeparateLight(skinEnd, wakeEnd, bowStart, plasmaStart);
+        if (Realism && LightPass != Pass.Reference)
+            FinishLight(skinEnd, bowStart, plasmaStart, heat);
     }
 
     // Measure each detached cross-section in the moving strand frame. No extra
@@ -1998,15 +2260,23 @@ internal sealed class Flow
             float c = Math.Max(0, s.yy / s.weight - y * y) + floor;
             float det = (float)Math.Sqrt(Math.Max(0, a * c - b * b));
             float scale = 1.82f * FillWidth / (float)Math.Sqrt(a + c + 2 * det);
+            if (guideWeight > 0)
+                scale *= 1 + .45f * guideWeight * Growth(d);
+            float trim = LowWeight > 0 ? LowTrim(d) : 0;
+            if (trim > 0) scale *= 1 - .20f * trim;
             float xx = (a + det) * scale, xy = b * scale, yy = (c + det) * scale;
             float span = (float)Math.Sqrt(a + c) * FillWidth;
             float diameter = Math.Min(
                 8, Math.Max(3.6f * dz, Volume * Math.Max(.65f * sizeScale,
                                                          (.68f * sizeScale + .91f * span) * (1 - .38f * t))));
+            // Taper the diffuse footprint about its own moving centre. Keep
+            // at least two slice spacings of overlap on the sparse tiers.
+            if (trim > 0) diameter -= trim * Math.Min(.25f * diameter, Math.Max(0, diameter-2.25f*dz));
             // Keep integrated light similar as the density tier changes.
             float fade = 1 - Smooth((t - .06f) / .78f);
             float density = power * FillDensity * dz / diameter * (1.20f / perRow) *
                             (.18f + .82f * Smooth(d / (2.40f * radius))) * fade * fade;
+            if (trim > 0) density *= 1 - .05f * trim;
             // Side-on, several wing outlets can cover the same pixels. Correct for
             // the projected thickness without moving particles as the camera turns.
             if (hasView)
@@ -2017,6 +2287,8 @@ internal sealed class Flow
             }
             float envelope = Sin(fast * 7.5f - 21 * t), roll = Sin(fast * 11 - 32 * t);
             float swirl = Sin(fast * 5 - 13 * t);
+            float quiet = guideWeight > 0 ? guideWeight * (1 - Smooth(d * invBody - 1.25f)) : 0;
+            if (StudyY) quiet = QuietY(d,true);
             float angle = j * 1.137f + .21f * swirl;
             var dx = new Oscillator(angle + 1.5707963f, perRow * 2.399963f, perRow);
             var dy = new Oscillator(angle, perRow * 2.399963f, perRow);
@@ -2025,8 +2297,19 @@ internal sealed class Flow
                 float r = (float)Math.Sqrt((k + .35f) / perRow);
                 float u = r * dx.Next(), v = r * dy.Next();
                 float eddy = .52f * envelope + .34f * roll * u + .55f * swirl * v;
+                if (companion)
+                {
+                    V reflected = ReflectAxis(new V(u, v, 0));
+                    u = reflected.x;
+                    v = reflected.y;
+                }
                 float pulse = 1 + Math.Min(1.35f, Breakup) * (.38f * eddy + .16f * roll);
                 float offset = (1 + .14f * eddy) * (1 + .45f * (Volume - 1));
+                if (quiet > 0)
+                {
+                    pulse = 1 + (pulse - 1) * (1 - .8f * quiet);
+                    offset = (1 + .14f * (1 - .75f * quiet) * eddy) * (1 + .45f * (Volume - 1));
+                }
                 V pos = new V(x + offset * (xx * u + xy * v), y + offset * (xy * u + yy * v), Aft + d);
                 // Stagger long, sparsely sampled slices to avoid visible crossbars.
                 pos.z += dz * ((k + .5f) / perRow - .5f) * Smooth((dz - 1.4f) / 1.3f);
@@ -2113,6 +2396,106 @@ internal sealed class Flow
         }
         FarCount = Count - before;
     }
+    // Supply the vessel's right vector in the current airflow frame before Scan.
+    // A missing or nearly axial vector leaves the original artist path intact.
+    public V CraftRight = new V();
+    readonly Site[] paired = new Site[18];
+    readonly SiteTrack pairedTrack = new SiteTrack(18, 18, true);
+    V balanceAxis;
+    bool canBalance, balanceValid, companion;
+    float balanceAge;
+    V ReflectAxis(V v) { return v - balanceAxis * (2 * v.Dot(balanceAxis)); }
+
+    // Compare two orderings of the same exposed shape and incident flow.
+    // The signed difference measures the sampling preference. Common offsets,
+    // including real asymmetry or slip, are deliberately retained.
+    const int Stations = 24;
+    readonly float[] shifts = new float[Stations], targets = new float[Stations];
+    readonly float[] weightsA = new float[Stations], weightsB = new float[Stations];
+    readonly float[] momentsA = new float[Stations], momentsB = new float[Stations];
+    void MeasureWake(int start, float scale, float[] weights, float[] moments)
+    {
+        Array.Clear(weights, 0, Stations);
+        Array.Clear(moments, 0, Stations);
+        for (int i = start; i < Count; i++)
+        {
+            Dot d = dots[i];
+            float t = (d.p.z - Aft) * scale;
+            if (!(t >= 0 && t < Stations - 1))
+                continue;
+            int j = (int)t;
+            float light = Math.Max(d.rgb.x, Math.Max(d.rgb.y, d.rgb.z)) * d.alpha * d.size * d.size;
+            float z = (d.p - centre).Dot(balanceAxis);
+            float b = (t - j) * light, a = light - b;
+            weights[j] += a;
+            moments[j] += a * z;
+            weights[j + 1] += b;
+            moments[j + 1] += b * z;
+        }
+    }
+    void DrawBalanced(float time, float fast, float heat, float power, float length, int quality,
+                      float sideView, V tint)
+    {
+        if (!canBalance || HullLength < .5f || WingPanels < 2 || heat <= .31f)
+        {
+            balanceValid = false;
+            DrawPlasma(time, fast, heat, power, length, quality, sideView, tint);
+            return;
+        }
+        int start = Count;
+        float scale = 8 / HullLength;
+        bool update = !balanceValid || balanceAge >= .096f;
+        if (update)
+        {
+            // Reuse the outgoing buffer for the companion pass. The normal
+            // pass overwrites it before anything reaches the particle system.
+            companion = true;
+            try
+            {
+                DrawPlasma(time, fast, heat, power, length, quality, sideView, tint);
+                MeasureWake(start, scale, weightsB, momentsB);
+            }
+            finally
+            {
+                companion = false;
+                Count = start;
+                PlasmaCount = SkirtCount = SheetCount = LongStrands = FillCount = 0;
+                InteriorCount = FarCount = Highlights = ringRows = ringLanes = 0;
+                bulbExtra = SkirtReach = PeakReach = 0;
+            }
+        }
+        DrawPlasma(time, fast, heat, power, length, quality, sideView, tint);
+        if (update)
+        {
+            MeasureWake(start, scale, weightsA, momentsA);
+            float cap = Math.Min(.08f * HullLength, .35f * Radius);
+            for (int i = 0; i < Stations; i++)
+            {
+                float correction = 0;
+                if (weightsA[i] > .0001f && weightsB[i] > .0001f)
+                    correction = .5f * (momentsB[i] / weightsB[i] - momentsA[i] / weightsA[i]);
+                correction = Math.Min(cap, Math.Max(-cap, correction));
+                correction *= Smooth(i * .5f) * Smooth((Stations - 1 - i) * .25f);
+                targets[i] = correction;
+                if (!balanceValid)
+                    shifts[i] = correction;
+            }
+            balanceAge = 0;
+            balanceValid = true;
+        }
+        for (int i = start; i < Count; i++)
+        {
+            float t = (dots[i].p.z - Aft) * scale;
+            if (!(t > 0 && t < Stations - 1))
+                continue;
+            int j = (int)t;
+            float shift = shifts[j] + (shifts[j + 1] - shifts[j]) * (t - j);
+            V adjusted = dots[i].p + balanceAxis * shift;
+            if (Math.Abs(adjusted.x) <= 300 && Math.Abs(adjusted.y) <= 300)
+                dots[i].p = adjusted;
+        }
+    }
+
     void DrawPlasma(float time, float fast, float heat, float power, float length, int quality,
                     float sideView, V tint)
     {
@@ -2155,7 +2538,9 @@ internal sealed class Flow
         int skirtBudget = Math.Min(2304, (int)(budget * .34f * influence));
         if (skirtBudget >= 48)
         {
+            int firstSkirt = Count;
             DrawSkirt(skirtBudget, fast, power * ramp, core, tint, PeakReach, sideView, goal);
+            ScaleLight(firstSkirt, SkirtLight);
             budget -= skirtBudget;
         }
         // Guarantee some room for volume on smaller tiers. On Max the
@@ -2197,7 +2582,7 @@ internal sealed class Flow
         float whipScale = Math.Max(.06f, Math.Min(.042f * PeakReach, Math.Max(.88f * r, .23f * WidthRadius)));
         for (int i = 0; i < lanes; i++)
         {
-            Site s = origins[i];
+            Site s = companion ? paired[i] : origins[i];
             float seed = Noise(i + 310), phase = 6.283f * seed;
             float reach = PeakReach * (i < 2 ? 1 : .38f + .58f * seed);
             float near = Math.Max(0, Aft - s.p.z);
@@ -2237,16 +2622,38 @@ internal sealed class Flow
                 // Release into a broad shoulder first, then close down
                 // gradually. The flow is quiet on skin and fast in free air.
                 float wide = Bell(tail) * Spread * (1 - .81f * influence) * (1 - .56f * section.weight);
+                // Low incidence in 08Z. Keep steering and the attached sheet.
+                // Soften the authored flare at its source before sampling fill.
+                float trim = LowWeight > 0 ? LowTrim(d-near) : 0;
+                if (trim > 0) wide *= 1 - .84f*trim;
                 float collapse = Smooth((tail - .15f) / .83f) * .91f;
                 float free = Smooth(tail * 7);
                 float tipWhip = free * (.26f + 1.23f * tail) * (1 - .42f * tail * tail);
                 float a = lash.Next(), b = twist.Next(), c = roll.Next(), shred = gust.Next();
                 float kick = whipScale * tipWhip * (1 + .42f * motion.Strength);
+                if (trim > 0) kick *= 1 - .32f*trim;
                 float sideways = r * turbulence * (.16f * eddy + .055f * wave) +
                                  kick * (.74f * a + .29f * b + .23f * shred);
                 float normal = loft * (1 - .86f * collapse) + r * turbulence * .16f * lift.Next() +
                                wide * (.55f + .18f * seed + .11f * wave) * r + kick * (.72f * c + .34f * b);
+                if (StudyY && (guideWeight>0 || CapsuleWeight>0))
+                {
+                    float quiet = QuietY(d-near,false);
+                    sideways *= 1 - quiet;
+                    normal += quiet * (loft * (1 - .86f * collapse) - normal);
+                }
+                else if (guideWeight > 0 && d > near)
+                {
+                    // Dampen random motion after separation, preserving the
+                    // signed response to slip and delayed steering below.
+                    float x = (d - near) * invBody;
+                    float quiet = .70f * guideWeight * Smooth(x * 6) * (1 - Smooth(x - 1.25f));
+                    sideways *= 1 - quiet;
+                    normal += quiet * (loft * (1 - .86f * collapse) - normal);
+                }
                 float scale = .25f * wide - collapse;
+                if (companion)
+                    sideways = -sideways;
                 V p = new V(s.p.x + s.normal.x * normal + radial.x * scale + across.x * sideways,
                             s.p.y + s.normal.y * normal + radial.y * scale + across.y * sideways, s.p.z + d);
                 float w = Math.Max(3.65f * gap, width * (.91f + wide * 1.04f + tail * .47f + .14f * wave));
@@ -2254,10 +2661,24 @@ internal sealed class Flow
                 float mix = Heat.Sat(.52f + .32f * shred + .31f * b + .22f * eddy + .14f * wave);
                 float breakup = Heat.Sat(Breakup * free * (.76f + .75f * tail));
                 float patch = 1 - breakup * (1 - Smooth((mix - .22f) / .54f));
+                if (Realism)
+                {
+                    // Soften stochastic flashes now that the bright shell no
+                    // longer masks variations between individual streaks.
+                    pulse = .38f + .42f * (pulse - .38f);
+                    patch = .72f + .45f * (patch - .72f);
+                }
                 float opacity = strength * gap / w * fade * pulse * (.12f + .88f * patch) * (1 - .21f * free);
                 V col = Mix(core, tint, .37f * developing + 2.5f * tail);
                 col = Mix(col, cold, tail);
                 p = Deflect(Fit(p, s, w, wave), s, 1);
+                if (trim > 0)
+                {
+                    // Retract only in the pitch plane. Preserve transverse
+                    // displacement in the slip direction and delayed steering.
+                    float height = (p - centre).Dot(pitchNormal);
+                    p = p - pitchNormal * (.28f * trim * height);
+                }
                 if (tail > 0 && motion.HasBend)
                 {
                     // Delayed steering information moves from the trailing
@@ -2286,6 +2707,7 @@ internal sealed class Flow
                     Highlights++;
                 col = Mix(col, new V(.84f, .95f, 1), point * .95f);
                 opacity *= 1 + 2.6f * point;
+                if (trim > 0) opacity *= 1 - trim * coreCut;
                 // Keep the last faint wisps visible over a range of brightnesses.
                 if (i < 2 && tail > .66f)
                     opacity = Math.Max(opacity, strength * .12f * (1 - tail) * Smooth((tail - .66f) / .15f));
@@ -2300,12 +2722,17 @@ internal sealed class Flow
                 {
                     float halo =
                         w * (4.3f + wide * 1.45f + tail * 1.8f + .53f * eddy) * (1 - .47f * attached);
+                    if (trim > 0) halo *= 1 - .22f*trim;
+                    float modulation = (.135f + .092f * wide + .038f * wave);
+                    if (Realism)
+                        modulation = .135f + .4f * (modulation - .135f);
                     Add(p, halo, Mix(Mix(tint, cold, tail), new V(.29f, .48f, 1), cool * cool * blend),
-                        strength * (gap * 3 / halo) * fade * (.135f + .092f * wide + .038f * wave) *
+                        strength * (gap * 3 / halo) * fade * modulation *
                             (.21f + .79f * patch));
                 }
             }
         }
+        int firstFill = Count;
         if (rows > 0)
             DrawFill(rows, perRow, dz, fast, power * ramp * (.015f + .985f * sideView), tint, cool);
         if (volume)
@@ -2314,6 +2741,7 @@ internal sealed class Flow
             DrawInterior(Math.Min(cap, Limit - Count - distant), fast, power * ramp, tint,
                          BlueMix * Smooth(ramp * 1.35f), sideView);
         }
+        ScaleLight(firstFill, InteriorLight);
         if (goal > PeakReach && distant > 0)
         {
             // Reuse spare capacity only after the near wake has been drawn.

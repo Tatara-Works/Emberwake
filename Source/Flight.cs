@@ -1,9 +1,10 @@
-// Emberwake 0.15.3 | MIT | KSP 1.12.5
+// Emberwake 0.16.0 | MIT | KSP 1.12.5
 using System;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Log = UnityEngine.Debug;
-[assembly:System.Reflection.AssemblyVersion("0.15.3.0")]
+[assembly:System.Reflection.AssemblyVersion("0.16.0.0")]
+[assembly:System.Reflection.AssemblyInformationalVersion("0.16.0")]
 [assembly:System.Reflection.AssemblyTitle("Emberwake")]
 
 namespace Emberwake
@@ -12,11 +13,35 @@ namespace Emberwake
 public sealed partial class EntryDisplay : EmberPanel
 {
     const string Tag = "[Emberwake] ";
-    const string Version = "0.15.3";
-    readonly Flow flow = new Flow { HullGain = 1, BowGain = 1 };
+    const string Version = "0.16.0";
+    readonly Flow flow = new Flow { HullGain = 1, BowGain = 1, TestWake09H = true };
     readonly Airflow airFlow = new Airflow();
     readonly Surface surface = new Surface();
     static readonly string[] previewModes = { "Auto", "Nose first", "Tail first" };
+    // Match material temperatures to the exact accepted shapes, including
+    // procedural panels. KSP part order can change during staging.
+    readonly Part[] thermalParts = new Part[Flow.MaxParts];
+    void RegisterShape(Part p, Solid shape)
+    {
+        if (thermalParts[used] != p) blendScan = false;
+        thermalParts[used] = p;
+        flow.shapes[used++] = shape;
+    }
+    void ReleaseShapes()
+    {
+        Array.Clear(thermalParts, 0, thermalParts.Length);
+        used = 0;
+    }
+    static bool HotPartPresent(Vessel vessel)
+    {
+        for(int i=0; i<vessel.parts.Count; i++)
+        {
+            Part p = vessel.parts[i];
+            if (p!=null && !p.ShieldedFromAirstream &&
+                p.skinTemperature>=900 && p.skinTemperature<=10000) return true;
+        }
+        return false;
+    }
     float retrySurfaceAt;
     bool estimating;
     Vector3 previousLocal, previousAxis;
@@ -29,7 +54,6 @@ public sealed partial class EntryDisplay : EmberPanel
     Quaternion scanFrame;
     int tunePage;
     float demoPitch, actualPitch;
-    static readonly string[] tuneModes = { "Light", "Move", "Fill", "Skin", "Flow", "Tail", "Bow" };
     float skinGap = .12f, hotspots = 1;
     static readonly string[] densities = { "Light", "High", "Ultra", "Max" };
     int quality = 1;
@@ -44,6 +68,7 @@ public sealed partial class EntryDisplay : EmberPanel
     Vessel active;
     Part root;
     Vector3 transverse;
+    bool oriented;
     Vector3 lastWind;
     int partCount = -1, used, fallbacks, submitted;
     float nextScan, level, clock, inviteUntil;
@@ -65,15 +90,15 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void Start()
     {
+        // Realism is opt-in. Load the public profile before considering a study copy.
         ApplyLook(Flow.Look.Vivid);
         drawWindow = Panel;
-        settings = new Settings(System.IO.Path.Combine(KSPUtil.ApplicationRootPath,
-                                                       "GameData/Emberwake/PluginData/settings.ini"));
+        settings = Settings.ForGame(KSPUtil.ApplicationRootPath);
         saveStatus = settings.Load();
         Bind(settings.Current, true, true);
         Bind(settings.Current, false, true);
         settings.Current.Changed = false;
-        Log.Log(Tag + "v" + Version + " flight");
+        Log.Log(Tag + "v" + Version + " flight | preferences " + saveStatus);
     }
     // Retain a runtime alternative for drivers that report support but render incorrectly.
     static readonly string[] shaders = {
@@ -192,12 +217,14 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void OnDisable()
     {
+        Unpublish09D();
         CloseEditor();
         Flush();
         Hide();
     }
     void OnDestroy()
     {
+        Unpublish09D();
         FreeIcons();
         CloseEditor();
         Flush();
@@ -223,6 +250,7 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void LateUpdate()
     {
+        Unpublish09D();
         if (failed)
             return;
         try
@@ -240,12 +268,15 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void Tick()
     {
+        if (!preview) flow.ResetPreviewLab();
         Vessel v = FlightGlobals.ActiveVessel;
         if (!FlightGlobals.ready || v == null || !v.loaded || v.packed || v.rootPart == null || v.isEVA)
         {
+            if (preview) RestoreFlightControls();
             preview = false;
             if (active != null)
                 surface.Clear();
+            if (used>0) ReleaseShapes();
             active = null;
             level = 0;
             Hide();
@@ -254,17 +285,23 @@ public sealed partial class EntryDisplay : EmberPanel
         }
         if (v != active || root != v.rootPart)
         {
+            demoSlip = 0;
             if (active != null)
+            {
                 preview = false;
+                RestoreFlightControls();
+            }
             Hide();
             surface.Clear();
             airFlow.Reset();
             retrySurfaceAt = 0;
+            ReleaseShapes();
             active = v;
             root = v.rootPart;
             level = 0;
             partCount = -1;
             transverse = Vector3.zero;
+            oriented = false;
             if (inviteUntil == 0 && !panel && clock == 0)
                 inviteUntil = Time.realtimeSinceStartup + 15;
         }
@@ -287,17 +324,22 @@ public sealed partial class EntryDisplay : EmberPanel
         CelestialBody body = v.mainBody;
         Vector3 velocity = (Vector3)v.srf_velocity;
         double speed = v.srfSpeed;
+        flow.EarthPalette = body != null && (body.bodyName == "Kerbin" || body.bodyName == "Earth");
         bool air =
             body != null && body.atmosphere && v.altitude < body.atmosphereDepth && !v.LandedOrSplashed;
-        float target = air ? Heat.Global(speed, v.atmDensity, v.mach, wakeStart) : 0;
+        float target = air ? flow.EntryHeat(speed, v.atmDensity, v.mach, wakeStart) : 0;
         if (!air || !(speed > 400))
             level = 0;
         else
             level = Mathf.Lerp(level, target, 1 - Mathf.Exp(-dt * (target > level ? 4f : 6f)));
         float heat = preview ? previewLevel : level;
-        if (!(heat > .005f))
+        // Retain hot material while the gas falls below its threshold during
+        // high-speed atmospheric flight. No parked, vacuum or map overlay.
+        if (!(heat > .005f) && !(flow.StudyA && !preview && glow &&
+                                  air && speed>400 && HotPartPresent(v)))
         {
             Hide();
+            Publish09D(target);
             status = "Live   /   Below entry threshold";
             return;
         }
@@ -317,6 +359,13 @@ public sealed partial class EntryDisplay : EmberPanel
             if (!FlightDriver.Pause)
                 actualPitch = Mathf.MoveTowards(actualPitch, demoPitch, dt * 42);
             wind = Quaternion.AngleAxis(actualPitch, axis == null ? frame.right : axis.right) * wind;
+            // Geometric sideslip in the preview ONLY. Positive points velocity to craft right.
+            if (demoSlip != 0)
+            {
+                float b = demoSlip * (float)Math.PI / 180f;
+                wind = (wind * (float)Math.Cos(b) -
+                        (axis == null ? frame.right : axis.right) * (float)Math.Sin(b)).normalized;
+            }
         }
         else
             actualPitch = 0;
@@ -327,7 +376,19 @@ public sealed partial class EntryDisplay : EmberPanel
             u = Vector3.ProjectOnPlane(Mathf.Abs(localWind.x) < .85f ? Vector3.right : Vector3.forward,
                                        localWind);
         transverse = u.normalized;
-        Quaternion rotation = Quaternion.LookRotation(wind, frame.rotation * transverse);
+        // Keep the native basis current in case the wing axis turns into the wind.
+        Vector3 craftRight = axis == null ? frame.right : axis.right;
+        Vector3 aligned = Vector3.ProjectOnPlane(craftRight, wind);
+        bool orient = flow.Realism && aligned.sqrMagnitude > (oriented ? .30f : .40f);
+        if (orient != oriented)
+        {
+            oriented = orient; // Do not interpolate from an inactive companion scan.
+            trackingTurn = false;
+            flow.motion.Reset();
+            partCount = -1;
+            nextScan = 0;
+        }
+        Quaternion rotation = Quaternion.LookRotation(wind, orient ? aligned.normalized : frame.rotation * transverse);
         // Express the airflow change in the same transverse plane as the
         // particles. Camera motion never contributes to the steering signal.
         Vector3 nose = axis == null ? frame.up : axis.up;
@@ -351,6 +412,9 @@ public sealed partial class EntryDisplay : EmberPanel
         }
         flow.Clearance = skinGap;
         flow.Detail = hotspots;
+        // Realism balances in the projected wing frame. Actual sideslip stays in the airflow.
+        flow.GuideRight = Convert(Quaternion.Inverse(rotation) * craftRight);
+        flow.CraftRight = orient ? flow.GuideRight : new V();
 
         Quaternion localFrame = Quaternion.Inverse(frame.rotation) * rotation;
         bool needsTurnScan =
@@ -397,9 +461,19 @@ public sealed partial class EntryDisplay : EmberPanel
         if (!FlightDriver.Pause)
         {
             flow.AdvanceVisuals(dt);
-            flow.Atmosphere(speed, v.atmDensity, preview);
+            // Atmosphere is sampled below even while inspecting paused preview colours.
             flow.AdvanceLoad(dt, Convert(Quaternion.Inverse(rotation) * nose), (float)v.dynamicPressurekPa,
                              preview, heat);
+        }
+        flow.Atmosphere(speed, v.atmDensity, preview);
+        if (flow.StudyA && !preview && glow)
+        {
+            for (int k=0; k<used; k++)
+            {
+                Part p = thermalParts[k];
+                bool live = p!=null && p.vessel==v && !p.ShieldedFromAirstream;
+                flow.SetSkinKelvin(k,live ? p.skinTemperature : 0);
+            }
         }
         if (flow.SkinCount == 0)
         {
@@ -432,6 +506,7 @@ public sealed partial class EntryDisplay : EmberPanel
         if (count == 0)
         {
             Hide();
+            Publish09D(target);
             status = "No visible layers";
             return;
         }
@@ -445,13 +520,18 @@ public sealed partial class EntryDisplay : EmberPanel
             buffer[i].randomSeed = (uint)(i + 1);
         }
         ps.SetParticles(buffer, count);
-        ShowRefraction();
+        if (flow.Realism && (flow.LightPass == Flow.Pass.NoSurface || flow.LightPass == Flow.Pass.FillOnly ||
+                             flow.LightPass == Flow.Pass.SurfaceOnly))
+            StopRefraction();
+        else
+            ShowRefraction();
         billboards.enabled = true;
         if (submitted == 0)
             Log.Log(Tag + (preview ? "preview" : "live") + " drawing | " + used + " proxies | " + fallbacks +
                     " fallback | " + flow.SkinCount + " face | " + flow.RimCount + " rim | " + count +
                     " dots");
         submitted = count;
+        Publish09D(target);
         if (!preview && flow.PlasmaCount > 0)
             EmberInterop.TrailLink.Publish(v.id, Time.frameCount);
         else
@@ -463,8 +543,10 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void Scan(Vessel v, Vector3 origin, Quaternion worldToWind)
     {
+        flow.CapsuleEvidence = flow.Realism ? CapsuleParts.Evidence(v) : 0;
         if (!estimating)
             surface.Begin(origin, Quaternion.Inverse(worldToWind), clock);
+        int before = used;
         used = fallbacks = 0;
         for (int i = 0; i < v.parts.Count && used < Flow.MaxParts; i++)
         {
@@ -476,7 +558,7 @@ public sealed partial class EntryDisplay : EmberPanel
                 surface.ConsiderWing(p,out panelBounds))
             {
                 surface.Register(p);
-                flow.shapes[used++]=panelBounds;
+                RegisterShape(p,panelBounds);
                 continue;
             }
             Transform t = p.transform;
@@ -508,9 +590,11 @@ public sealed partial class EntryDisplay : EmberPanel
             {
                 if (!estimating)
                     surface.Register(p);
-                flow.shapes[used++] = s;
+                RegisterShape(p,s);
             }
         }
+        if (before>used) Array.Clear(thermalParts,used,before-used);
+        if (before!=used) blendScan=false;
         var reference = v.ReferenceTransform;
         Vector3 forward = reference == null ? v.rootPart.transform.up : reference.up;
         flow.Scan(used, estimating ? null : surface, blendScan, Convert(worldToWind * forward));
@@ -528,6 +612,7 @@ public sealed partial class EntryDisplay : EmberPanel
     void Bind(Profile p, bool restore, bool layout)
     {
         BindBow(p, restore);
+        BindLayers(p, restore);
         p.Bind("Intensity", ref gain, .10f, 4, restore);
         p.Bind("NearLength", ref stretch, .35f, 3, restore);
         p.Bind("Plasma", ref plasma, .10f, 6, restore);
@@ -596,7 +681,7 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void Track()
     {
-        if (settings == null)
+        if (settings == null || settings.Protected)
             return;
         Bind(settings.Current, false, true);
         if (!settings.Current.Changed)
@@ -609,7 +694,7 @@ public sealed partial class EntryDisplay : EmberPanel
     void Flush(bool force = false)
     {
         Track();
-        if (settings == null || (!pending && !force))
+        if (settings == null || settings.Protected || (!pending && !force))
             return;
         // A write failure must not interrupt flight or retry every frame.
         saveStatus = settings.Save() ? "Saved" : "Save failed";
@@ -624,7 +709,7 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void ApplyLook(Flow.Look look)
     {
-        flow.Apply(look, out gain, out stretch, out plasma, out trail, out quality, out previewLevel);
+        SelectLook(look);
         glow = wake = streaks = sparks = true;
         surface.WingMode = 1;
         skinGap = flow.Clearance;
@@ -633,8 +718,10 @@ public sealed partial class EntryDisplay : EmberPanel
     }
     void SetPreview(bool yes)
     {
+        demoSlip = 0;
         demoPitch = actualPitch = 0;
         preview = yes;
+        RestoreFlightControls();
         flow.motion.Reset();
         trackingTurn = false;
         if (yes)
@@ -673,6 +760,14 @@ public sealed partial class EntryDisplay : EmberPanel
     void Snapshot()
     {
         Log.Log(Tag + status + " | " + shaderName + " | preview mode=" + airFlow.Mode +
+                " baseLook=" + ActiveLook + " realism=" + flow.Realism + " lightPass=" + flow.LightPass + " model=" + flow.WakeProfile +
+                " skinSource=" + (!flow.StudyA ? "legacy" : preview ? "preview" : "part") +
+                " wingRetries=" + (estimating || surface.Grid == null ? 0 : surface.Grid.RetriedPanels) +
+                " wingRecovered=" + (estimating || surface.Grid == null ? 0 : surface.Grid.RecoveredPanels) +
+                " colorSpeed=" + flow.RealismSpeed + " capsuleWeight=" + flow.CapsuleWeight + " lowAngleWeight=" + flow.LowWeight + " shapeWeight=" + flow.ShapeWeight +
+                " skirtLight=" + flow.SkirtLight + " interiorLight=" + flow.InteriorLight +
+                " nearLight=" + flow.NearLight + " alignment=" + (flow.Realism ? "Balanced" : "Original") +
+                " alignedNow=" + oriented + " demoSlip=" + demoSlip +
                 " plasma=" + (streaks ? plasma : 0) + " trail=" + trail + " density=" + densities[quality] +
                 " cells=" + flow.ExposedCells + " feeds=" + flow.FeedCount + " sheet=" + flow.SheetCount +
                 " taper=" + flow.Taper + " volume=" + flow.Volume + " streakWidth=" + flow.StreakWidth +

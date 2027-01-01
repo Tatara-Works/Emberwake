@@ -1,4 +1,4 @@
-// Emberwake 0.15.3 | MIT. Optional per-part CPU collision queries.
+// Emberwake 0.16.0 | MIT. Optional per-part CPU collision queries.
 // No collision changes, scene raycasts, mesh edits, or additional cameras.
 using UnityEngine;
 namespace Emberwake
@@ -199,6 +199,9 @@ internal sealed class Surface : ISurface, IVisualTip, IWingSource, IWingGrid
                     continue;
                 }
                 if(verticesLeft<3||meshesLeft<=0)continue;
+                // Non-grid, optional broad wing tracing uses the same scan index.
+                for (int k=0; k<total; k++)
+                    if (owners[k]==p) { edges.Owner=k; break; }
                 wingFilters.Clear();
                 if (!namedWing[i]) p.GetComponentsInChildren<MeshFilter>(false, wingFilters);
                 bool found = false;

@@ -1,4 +1,4 @@
-// Emberwake 0.15.3 | MIT | Local preferences independent of Unity and game saves.
+// Emberwake 0.16.0 | MIT | Local preferences independent of Unity and game saves.
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -51,8 +51,20 @@ internal sealed class Settings
     internal Profile Current = new Profile();
     internal readonly Profile[] Looks = new Profile[Slots];
     readonly string path;
+    readonly string study, snapshot;
     bool recovered;
+    string original;
+    internal bool Protected { get; private set; }
     internal Settings(string file) { path = file; }
+    Settings(string directory, string legacyStudy) : this(Path.Combine(directory, "settings.ini"))
+    {
+        study = Path.Combine(directory, legacyStudy);
+        snapshot = Path.Combine(directory, "settings.pre-0.16.ini");
+    }
+    internal static Settings ForGame(string root)
+    {
+        return new Settings(Path.Combine(root, "GameData/Emberwake/PluginData"), "study09d.ini");
+    }
 
     internal static string Clean(string text)
     {
@@ -69,12 +81,32 @@ internal sealed class Settings
 
     internal string Load()
     {
-        if (Read(path))
-            return "Saved";
-        recovered = Read(path + ".bak");
-        if (recovered)
-            return "Backup loaded";
-        return File.Exists(path) || File.Exists(path + ".bak") ? "Load failed" : "Defaults";
+        recovered = Protected = false;
+        original = null;
+        if (Read(path) || (recovered = Read(path + ".bak")))
+        {
+            // 0.15.3 stored full values without a base look. Save the known good
+            // file once before changing it, even if it came from the backup.
+            if (snapshot != null && !Current.Values.ContainsKey("BaseLook"))
+                original = recovered ? path + ".bak" : path;
+            return recovered ? "Backup loaded" : "Saved";
+        }
+        if (File.Exists(path) || File.Exists(path + ".bak"))
+        {
+            // A broken public file never authorizes a silent default or study overwrite.
+            Protected = true;
+            return "Load failed";
+        }
+        // Study builds saved separately. Read only when no public file exists.
+        // All writes still go to settings.ini. Never merge slots from two profiles.
+        if (study != null)
+        {
+            if (Read(study) || Read(study + ".bak"))
+                return "Imported";
+            if (File.Exists(study) || File.Exists(study + ".bak"))
+                return "Study unreadable";
+        }
+        return "Defaults";
     }
 
     bool Read(string file)
@@ -142,7 +174,15 @@ internal sealed class Settings
     {
         try
         {
+            if (Protected) return false;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
+            if (original != null && !File.Exists(snapshot))
+            {
+                // Finish the copy before publishing the snapshot. Never rotate it.
+                string copy = snapshot + ".tmp";
+                File.Copy(original, copy, true);
+                File.Move(copy, snapshot);
+            }
             string temp = path + ".tmp";
             using (var output = new StreamWriter(temp, false, new UTF8Encoding(false)))
             {
@@ -179,6 +219,7 @@ internal sealed class Settings
                 }
             }
             recovered = false;
+            original = null;
             return true;
         }
         catch (Exception)

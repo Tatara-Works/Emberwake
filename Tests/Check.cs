@@ -1395,6 +1395,8 @@ class Check
         {
             f.Apply(look, out gain, out near, out plasma, out trail, out tier, out heat);
             ship.Pose(f, 75, false);
+            // This synthetic preview has no KSP Part temperatures. Supply a hot skin.
+            f.Atmosphere(0, 0, true);
             for (int i = 0; i < 180; i++)
             {
                 f.AdvanceVisuals(.033f);
@@ -1408,7 +1410,7 @@ class Check
                         (trail <= 12 || f.FarCount > 0),
                     "complete preset");
         }
-        Pass("five presets retain the wing, bow, skirt, fill and active sparks");
+        Pass("six presets retain the wing, bow, skirt, fill and active sparks");
         f.Apply(Flow.Look.Extreme, out gain, out near, out plasma, out trail, out tier, out heat);
         for (int q = 0; q < 4; q++)
         {

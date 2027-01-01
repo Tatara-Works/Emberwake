@@ -6,10 +6,49 @@ namespace Emberwake
 public sealed partial class EntryDisplay
 {
     float wakeStart = 680;
-    static readonly int[] glyphs = { 15, 16, 19, 7, 22, 10, 21 };
-    static readonly string[] looks = { "Flight", "Vivid", "Extreme", "Ultra  /  12x", "Max  /  90x" };
-    static readonly Flow.Look[] styles = { Flow.Look.Flight, Flow.Look.Vivid, Flow.Look.Extreme,
-                                           Flow.Look.Ultra, Flow.Look.Max };
+    static readonly string[] tuneModes = { "Light", "Move", "Fill", "Skin", "Flow", "Tail", "Bow", "Layers" };
+    static readonly int[] glyphs = { 15, 16, 19, 7, 22, 10, 21, 2 };
+    static readonly string[] looks = { "Flight", "Vivid", "Realism", "Extreme", "Ultra 12×", "Max 90×" };
+    static readonly Flow.Look[] styles = { Flow.Look.Flight, Flow.Look.Vivid, Flow.Look.Realism,
+                                           Flow.Look.Extreme, Flow.Look.Ultra, Flow.Look.Max };
+    // Realism defaults to the balanced scan. Restore the original scan on
+    // switching to an artist look. Pose controls stay fixed during comparison.
+    void RestoreFlightControls()
+    {
+        flow.ResetPreviewLab();
+        nextScan = 0;
+    }
+    // Stored indices 0..5 deliberately follow the 09H menu order, not the enum.
+    // 0.15.3 saved numeric controls without a label. Never infer Realism from them.
+    const int Custom = 6;
+    int baseLook = 1;
+    static readonly string[] modeNames = Array.ConvertAll(styles, look => look.ToString());
+    string ActiveLook { get { return baseLook == Custom ? "Custom" : modeNames[baseLook]; } }
+    string LookName { get { return baseLook == Custom ? "Custom" : looks[baseLook]; } }
+    void SelectLook(Flow.Look look)
+    {
+        baseLook = Array.IndexOf(styles, look);
+        flow.Apply(look, out gain, out stretch, out plasma, out trail, out quality, out previewLevel);
+        RestoreFlightControls();
+    }
+    void BindLayers(Profile p, bool restore)
+    {
+        if (restore)
+        {
+            // An empty profile is a new install. A populated legacy slot is an artist look.
+            baseLook = p.Values.ContainsKey("Intensity") ? Custom : 1;
+            flow.SkirtLight = flow.InteriorLight = flow.NearLight = 1;
+        }
+        p.Bind("BaseLook", ref baseLook, Custom, restore);
+        if (restore)
+        {
+            flow.Realism = baseLook != Custom && styles[baseLook] == Flow.Look.Realism;
+            RestoreFlightControls();
+        }
+        p.Bind("SkirtLight", ref flow.SkirtLight, 0, 2, restore);
+        p.Bind("InteriorLight", ref flow.InteriorLight, 0, 2, restore);
+        p.Bind("NearLight", ref flow.NearLight, 0, 2, restore);
+    }
     void Info(int y, string value) { Txt(200, y, 398, 26, value, muted, tiny); }
     void Dial(int row, string name, ref float value, float lo, float hi, string unit = "")
     {
@@ -56,7 +95,7 @@ public sealed partial class EntryDisplay
             Fill(20, y, 580, 54, rail);
             Txt(34, y, 290, 54, slot == null ? "Empty slot " + (i + 1) : slot.Name,
                 slot == null ? muted : text, bold);
-            if (Btn(335, y + 11, 119, 32, "Save", false, 20))
+            if (Btn(335, y + 11, 119, 32, "Save", false, 20, false, !settings.Protected))
             {
                 editing = i;
                 draft = slot == null ? "" : slot.Name;
@@ -79,17 +118,30 @@ public sealed partial class EntryDisplay
             }
         }
 
-        Txt(20, 493, 580, 32, "Settings save locally. Preview mode and pitch stay in this flight.", muted);
-        if (Btn(20, 564, 278, 40, "Save now", false, 20))
+        Txt(20, 493, 580, 32, settings.Protected
+            ? "Check settings.ini and its backup before restarting KSP."
+            : "Settings save locally. Preview direction and angles are temporary.", muted);
+        WriteStatus(20,528,580);
+        if (Btn(20, 564, 278, 40, "Save now", false, 20, false, !settings.Protected))
             Flush(true);
         if (Btn(310, 564, 290, 40, "Back to controls", false, 14, true))
             manage = false;
     }
     bool fineTune;
+    float demoSlip;
+    void WriteStatus(int x, int y, int w)
+    {
+        bool warn = settings.Protected || saveStatus == "Save failed" || saveStatus == "Study unreadable";
+        Txt(x, y, w, 28, settings.Protected ? "Read only" : saveStatus, warn ? warm : accent, tiny);
+    }
     void Quick()
     {
         Fill(20,245,580,1,line);
-        Txt(20,256,350,26,"Reentry effects",text,bold);
+        Txt(20,256,205,26,"Reentry effects",text,bold);
+        string source = flow.Realism ? (preview
+            ? "   /   Simulated skin " + Mathf.RoundToInt(flow.PreviewKelvin) + " K"
+            : "   /   Live KSP skin") : "";
+        Txt(227,256,373,26,LookName + source,muted,tiny);
         gain=Slider(20,297,575,"Intensity",gain,.1f,4,"0.##'×'");
         plasma=Slider(20,337,575,"Plasma",plasma,.1f,6,"0.##'×'");
         float dial = Mathf.Sqrt((trail-.5f)/(Flow.MaxTrail-.5f));
@@ -109,12 +161,13 @@ public sealed partial class EntryDisplay
         Txt(20,552,580,28,"Fine tuning",text,bold);
         if(Btn(20,589,144,38,"Wing geometry")) { tunePage=3; fineTune=true; }
         if(Btn(172,589,133,38,"Bow optics")) { tunePage=6; fineTune=true; }
-        Txt(315,589,119,38,saveStatus,muted,tiny);
-        if(Btn(435,589,165,38,"Save now",false,20,true)) Flush(true);
+        WriteStatus(435,552,165);
+        if(Btn(315,589,112,38,"Layers")) { tunePage=7; fineTune=true; }
+        if(Btn(435,589,165,38,"Save now",false,20,true,!settings.Protected)) Flush(true);
     }
     void Panel(int id)
     {
-        Header(620, 650, "Emberwake", "0.15.3   /   F7");
+        Header(620, 650, "Emberwake", "0.16.0");
         if (!manage && Btn(299,11,105,33,fineTune?"Quick view":"Fine tune",fineTune)) fineTune=!fineTune;
         if (Btn(415, 11, 147, 33, manage ? "Controls" : "My presets", manage, 20))
         {
@@ -148,18 +201,18 @@ public sealed partial class EntryDisplay
                     airFlow.Mode = (PreviewMode)i;
                     nextScan = 0;
                 }
-            Txt(319, 110, 119, 30, "Heat   " + Mathf.RoundToInt(previewLevel * 100) + "%", muted);
+            Txt(319, 110, 115, 30, (flow.StudyA ? "Gas   " : "Heat   ") + Mathf.RoundToInt(previewLevel * 100) + "%", muted);
             previewLevel = Rail(434, 113, 166, previewLevel, .05f, 1);
         }
         else
         {
             Txt(20, 110, 580, 30,
-                "Live heat   " + Mathf.RoundToInt(level * 100) +
-                    "%     /     Surface velocity     /     Start preview to change direction.",
+                (flow.StudyA ? "Live gas   " : "Live heat   ") + Mathf.RoundToInt(level * 100) +
+                    "%    /    " + (flow.Realism ? "Realism    /    " : "") + "Surface velocity",
                 muted);
         }
-        for (int i = 0; i < 5; i++)
-            if (Btn(20 + 117 * i, 154, 112, 32, looks[i]))
+        for (int i = 0; i < styles.Length; i++)
+            if (Btn(20 + 97 * i, 154, 95, 32, looks[i], baseLook == i))
                 ApplyLook(styles[i]);
         Switch(20, 197, 137, "Glow", ref glow);
         Switch(166, 197, 137, "Wake", ref wake);
@@ -167,7 +220,7 @@ public sealed partial class EntryDisplay
         Switch(458, 197, 142, "Plasma", ref streaks);
         if (!fineTune) { Quick(); return; }
         for (int i = 0; i < tuneModes.Length; i++)
-            if (Tab(20, 238 + 43 * i, 158, 43, tuneModes[i], glyphs[i], i == tunePage))
+            if (Tab(20, 238 + 38 * i, 158, 38, tuneModes[i], glyphs[i], i == tunePage))
                 tunePage = i;
         if (tunePage == 0)
         {
@@ -201,6 +254,13 @@ public sealed partial class EntryDisplay
             Dial(1, "Density", ref flow.FillDensity, 0, 3);
             Dial(2, "Width", ref flow.FillWidth, .55f, 1.6f);
             Dial(3, "Blue mix", ref flow.BlueMix, 0, 1);
+        }
+        else if (tunePage == 7)
+        {
+            Txt(200, 238, 398, 26, "Layer brightness", text, bold);
+            Dial(1, "Skirt", ref flow.SkirtLight, 0, 2, "×");
+            Dial(2, "Interior", ref flow.InteriorLight, 0, 2, "×");
+            Dial(3, "Near wake", ref flow.NearLight, 0, 2, "×");
         }
         else if (tunePage == 6)
         {
@@ -247,7 +307,22 @@ public sealed partial class EntryDisplay
             Dial(3, "Extra tip", ref flow.ExtraReach, 0, .50f, " × hull");
         }
 
-        if (tunePage == 6)
+        if (tunePage == 7)
+        {
+            Fill(200, 383, 398, 1, line);
+            Txt(200, 388, 398, 26, "Skirt and interior use Plasma.", streaks ? muted : warm, tiny);
+            Txt(200, 412, 398, 26, "Interior also adjusts the diffuse fill.", muted, tiny);
+            Txt(200, 436, 398, 26, "Near wake controls the original Wake.", wake ? muted : warm, tiny);
+            if (flow.Realism && preview)
+            {
+                Txt(200, 460, 114, 26, "Test skin", muted);
+                flow.PreviewKelvin = Rail(317, 461, 150, flow.PreviewKelvin, 600, 2800);
+                Txt(477, 460, 120, 26, Mathf.RoundToInt(flow.PreviewKelvin) + " K", text, bold);
+            }
+            else if (flow.Realism)
+                Info(460, "Glow follows each part’s skin temperature.");
+        }
+        else if (tunePage == 6)
         {
             Dial(4, "Flare", ref flow.BowFlare, .25f, 2.5f, "x");
             Dial(5, "Drift", ref flow.BowDrift, 0, 1);
@@ -263,7 +338,14 @@ public sealed partial class EntryDisplay
         {
             Dial(4, "Stretch", ref flow.SkirtLength, 0, 1.65f);
             Dial(5, "Bow glow", ref flow.BowGain, 0, 3);
-            Info(451, flow.Incidence.ToString("F1") + "°   /   Flare " +
+            if (preview && airFlow.Mode == PreviewMode.Nose)
+            {
+                float previous = demoSlip;
+                Dial(6, "Test sideslip", ref demoSlip, -5, 5, "°");
+                if (demoSlip != previous) nextScan = 0;
+            }
+            else
+                Info(451, flow.Incidence.ToString("F1") + "°   /   Flare " +
                           Mathf.RoundToInt(flow.Opening * 100) + "%   /   Bulb " +
                           (submitted == 0 ? 0 : Mathf.RoundToInt(flow.SkirtReach)) + " m");
         }
@@ -323,7 +405,8 @@ public sealed partial class EntryDisplay
         if (tunePage == 0)
         {
             Txt(200, 495, 116, 28, "Wake starts", muted);
-            wakeStart = Mathf.RoundToInt(Rail(317, 497, 150, wakeStart, 400, 2000) / 10) * 10;
+            float trigger = Rail(317, 497, 150, wakeStart, 400, 2000);
+            if (trigger != wakeStart) wakeStart = Mathf.RoundToInt(trigger / 10) * 10;
             Txt(478, 495, 120, 28, wakeStart.ToString("0") + " m/s", text, bold);
         }
         else if (tunePage == 4)
@@ -338,6 +421,10 @@ public sealed partial class EntryDisplay
                                : flow.Area.ToString("F1") + " m²   /   " +
                                      Mathf.RoundToInt(flow.ResponseWeight * 100) + "%",
                 muted);
+        }
+        else if (tunePage == 7)
+        {
+            Info(495, "Base preset   /   " + LookName);
         }
         else if (!BowControl())
         {
@@ -373,7 +460,7 @@ public sealed partial class EntryDisplay
         }
         if (Btn(367, 603, 131, 30, "Log snapshot"))
             Snapshot();
-        Txt(506, 603, 107, 30, saveStatus, accent, tiny);
+        WriteStatus(506,604,107);
     }
 }
 }
